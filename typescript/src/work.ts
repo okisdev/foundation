@@ -103,8 +103,16 @@ export class Worker implements AsyncDisposable {
   #change(status: Status): void {
     if (this.#status.state === "stopped") return;
     this.#status = status;
-    // Each on its own, so that a listener that throws does not end the supervision.
-    for (const listener of this.#listeners) queueMicrotask(() => listener(status));
+    // Each on its own, so that a listener that throws ends neither the supervision nor the program.
+    for (const listener of this.#listeners) {
+      queueMicrotask(() => {
+        try {
+          listener(status);
+        } catch (error) {
+          console.error(error);
+        }
+      });
+    }
   }
 
   async #supervise(options: WorkOptions, body: (run: Run) => Promise<void>): Promise<void> {

@@ -182,21 +182,17 @@ test("a number of restarts that is not one is a mistake in the program", () => {
   expect(() => work({ quiet: 1000, restarts: Number.NaN }, async () => {})).toThrow(RangeError);
 });
 
-test("a listener that throws does not end the supervision", async () => {
-  const seen: unknown[] = [];
-  const caught = (error: unknown) => seen.push(error);
-  const handlers = process.listeners("uncaughtException");
-  process.removeAllListeners("uncaughtException").on("uncaughtException", caught);
+test("a listener that throws ends neither the supervision nor the program, and is reported", async () => {
+  const reported = vi.spyOn(console, "error").mockImplementation(() => {});
   const mistake = new Error("a mistake in the listener");
   const worker = work({ quiet: 1000, restarts: 1 }, () => Promise.reject(new Error("no route")));
   worker.subscribe(() => {
     throw mistake;
   });
   await vi.advanceTimersByTimeAsync(1000);
-  process.removeAllListeners("uncaughtException");
-  for (const handler of handlers) process.on("uncaughtException", handler);
   expect(worker.status).toEqual({ state: "failed", restarts: 1, reason: "no route" });
-  expect(new Set(seen)).toEqual(new Set([mistake]));
+  expect(new Set(reported.mock.calls.flat())).toEqual(new Set([mistake]));
+  reported.mockRestore();
 });
 
 test("a run that went silent is told through its signal", async () => {
