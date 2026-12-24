@@ -1,5 +1,6 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { PassThrough } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
@@ -306,6 +307,13 @@ describe("request", () => {
     over.abort(new Error("enough"));
     await expect(reading).rejects.toThrow("enough");
     expect(told).toHaveBeenCalledOnce();
+  });
+
+  test("a stream of Node that says nothing is closed at the deadline", async () => {
+    const silent = new PassThrough();
+    const reading = call("pipe", { within: 50 }, ({ signal }) => read(silent, 10, signal));
+    expect((await outcome(reading)).error).toMatchObject({ kind: "timeout" });
+    expect(silent.destroyed).toBe(true);
   });
 
   test("a sender that came to its end is not told to stop", async () => {

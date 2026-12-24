@@ -171,8 +171,12 @@ async function* itemsOf<T>(items: AsyncIterable<T>, signal: AbortSignal): AsyncG
     }
   } finally {
     signal.removeEventListener("abort", end);
-    // Not awaited, because it can hang like the item before it.
-    if (!finished) void (async () => iterator.return?.())().catch(() => {});
+    if (!finished) {
+      // A stream of Node would first wait for the item that never comes.
+      if ("destroy" in items && typeof items.destroy === "function") items.destroy();
+      // Not awaited, because it can hang like the item before it.
+      void (async () => iterator.return?.())().catch(() => {});
+    }
   }
 }
 
