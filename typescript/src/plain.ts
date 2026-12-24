@@ -9,7 +9,7 @@ export function equal(one: unknown, other: unknown): boolean {
   );
 }
 
-export function isPlain(value: unknown): value is object {
+function isPlain(value: unknown): value is object {
   if (typeof value !== "object" || value === null) return false;
   const kind: unknown = Object.getPrototypeOf(value);
   return Array.isArray(value) || kind === Object.prototype || kind === null;

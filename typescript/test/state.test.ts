@@ -119,9 +119,17 @@ test("what JSON would turn into something else is refused", async () => {
   const store = await openStore<unknown>(slot, { version: 1, initial: null, parse: (data) => data });
   const lost = [Number.NaN, { deep: [Infinity] }, [undefined], { at: new Date(Number.NaN) }];
   const opaque = [new Map([["a", 1]]), { list: new Set([1]) }, new Uint8Array(2), new ArrayBuffer(2)];
-  for (const value of [...lost, ...opaque, new Blob(["a"])]) {
+  const labelled = [
+    Object.assign(new Map([["a", 1]]), { version: 1 }),
+    Object.assign(new Blob(["a"]), { name: "a" }),
+  ];
+  for (const value of [...lost, ...opaque, ...labelled, new Blob(["a"])]) {
     await expect(store.set(value)).rejects.toMatchObject({ kind: "refused" });
   }
+  const secret = store.set({ form: new URLSearchParams({ password: "secret" }) });
+  await expect(secret).rejects.toMatchObject({
+    reason: "a value of the kind URLSearchParams cannot be stored",
+  });
   expect(slot.text).toBeNull();
 });
 

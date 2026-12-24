@@ -1,6 +1,6 @@
 import { call } from "./call.ts";
 import { Failure, wordsOf } from "./failure.ts";
-import { equal, freeze, isPlain } from "./plain.ts";
+import { equal, freeze } from "./plain.ts";
 
 /** A place that holds one text and replaces it completely or not at all. */
 export interface Slot {
@@ -167,10 +167,10 @@ function encode<T>(format: Format<T>, data: T): string {
   return JSON.stringify({ version: format.version, data }, refuseLoss, 2);
 }
 
-/** A `Map`, bytes, a `Blob`: what is in it does not show in its fields. */
-function isOpaque(value: unknown): boolean {
-  if (typeof value !== "object" || value === null || isPlain(value)) return false;
-  return ArrayBuffer.isView(value) || Object.keys(value).length === 0;
+/** What a value is, without anything of what is in it, because a reason ends up in a log. */
+function kindOf(value: unknown): string {
+  if (typeof value === "number") return String(value);
+  return typeof value === "object" ? Object.prototype.toString.call(value).slice(8, -1) : typeof value;
 }
 
 /** JSON turns these into something else without a word. A field that is `undefined` it only leaves out. */
@@ -180,8 +180,10 @@ function refuseLoss(this: Record<string, unknown>, key: string, value: unknown):
   const lost =
     (typeof value === "number" && !Number.isFinite(value)) ||
     (value === null && own instanceof Date) ||
-    (Array.isArray(this) && ["undefined", "function", "symbol"].includes(typeof value));
-  if (lost || isOpaque(value)) throw new Failure("refused", `${String(own)} cannot be stored`);
+    (Array.isArray(this) && ["undefined", "function", "symbol"].includes(typeof value)) ||
+    // A Map, bytes, a Blob: JSON sees only the fields of an object, and these keep their content elsewhere.
+    (typeof value === "object" && value !== null && !["Object", "Array"].includes(kindOf(value)));
+  if (lost) throw new Failure("refused", `a value of the kind ${kindOf(own)} cannot be stored`);
   return value;
 }
 
