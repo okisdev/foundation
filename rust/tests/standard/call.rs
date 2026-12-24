@@ -6,7 +6,7 @@ use std::{
 };
 
 use foundation::{
-    Call, Failure, Kind, Program,
+    Call, Failure, Kind, Output, Program,
     call::{self, Attempt},
 };
 use serde::Deserialize;
@@ -171,6 +171,37 @@ async fn calls() {
     report.finish();
 }
 
+/// The runtime looks at an answer before it looks at the time.
+#[tokio::test]
+async fn an_answer_that_blocked_the_thread_past_the_deadline_is_late() {
+    let result = Call::to("disk", Duration::from_millis(5))
+        .run(|_| async {
+            std::thread::sleep(Duration::from_millis(20));
+            Ok(())
+        })
+        .await;
+    assert_eq!(result.unwrap_err().kind, Kind::Timeout);
+}
+
+/// Only the end of the call repeats the reason from before. A deadline further in has its own.
+#[tokio::test(start_paused = true)]
+async fn a_shorter_deadline_inside_keeps_its_words() {
+    let failure = Call::to("peer", Duration::from_secs(60))
+        .repeatable(2)
+        .run(|attempt| async move {
+            if attempt.number() == 1 {
+                return Err(Failure::unavailable("starting"));
+            }
+            let within = Duration::from_millis(50);
+            Call::to("disk", within)
+                .run(|_| pending::<Result<(), _>>())
+                .await
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(failure.to_string(), "disk: no answer within 50 ms");
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProgramCase {
@@ -213,11 +244,9 @@ async fn programs() {
             )
             .await;
         report.took(&name, started.elapsed(), case.expect.took);
-        let failure = result.as_ref().err();
-        report.failure(&name, failure, case.expect.failure.as_ref());
-        let answer = result.as_ref().ok().map(|output| output.stdout.as_slice());
-        let expected = case.expect.answer.as_ref().map(|answer| answer.as_bytes());
-        report.equal(&name, "the answer", answer, expected);
+        let text = result.and_then(Output::text);
+        report.failure(&name, text.as_ref().err(), case.expect.failure.as_ref());
+        report.equal(&name, "the answer", text.ok(), case.expect.answer);
         if case.expect.leaves_nothing == Some(true) {
             let deadline = Clock::now() + Duration::from_secs(5);
             while left_behind(&mark).await && Clock::now() < deadline {

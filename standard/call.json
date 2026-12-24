@@ -25,6 +25,7 @@
     { "id": "program-says-it-in-its-output", "rule": "call.2", "says": "a program that fails and explains it in its output is quoted too", "within": 10000, "script": "echo '3 mistakes in main'; exit 2", "expect": { "failure": { "kind": "refused", "reason": "3 mistakes in main" } } },
     { "id": "program-quiet-failure", "rule": "call.2", "says": "a program that fails without a word still says how it ended", "within": 10000, "script": "exit 3", "expect": { "failure": { "kind": "refused", "reason": "3" } } },
     { "id": "program-last-words", "rule": "call.2", "says": "of a long error output the end is kept", "within": 10000, "script": "i=0; while [ $i -lt 500 ]; do echo \"copying file $i\" >&2; i=$((i+1)); done; echo 'disk is full' >&2; exit 3", "expect": { "failure": { "kind": "refused", "reason": "disk is full" } } },
+    { "id": "program-no-text", "rule": "call.2", "says": "output that is no text is a failure for whoever reads it as text", "within": 10000, "script": "printf '\\377'", "expect": { "failure": { "kind": "broken", "reason": "not text", "peer": "sh" } } },
     { "id": "program-missing", "rule": "call.2", "says": "a program that does not exist is a refusal, not a wait", "within": 10000, "expect": { "failure": { "kind": "refused" } } },
     { "id": "program-endless", "rule": "call.5", "says": "a program that prints without end is stopped at the limit", "within": 10000, "limit": 1000, "script": "while :; do echo x; done", "expect": { "failure": { "kind": "too_large" }, "leavesNothing": true } }
   ]

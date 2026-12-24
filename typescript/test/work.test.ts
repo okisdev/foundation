@@ -213,8 +213,8 @@ test("a run that went silent is told through its signal", async () => {
 test("an item that is in the queue was sent, however late that is noticed", async () => {
   vi.useRealTimers();
   const queue = new Queue<number>("jobs", 1);
-  await queue.send(1, 0);
-  const second = queue.send(2, 5);
+  await queue.send(1, { within: 0 });
+  const second = queue.send(2, { within: 5 });
   const busy = performance.now() + 20;
   while (performance.now() < busy);
   expect(await queue.take(new AbortController().signal)).toBe(1);
@@ -242,7 +242,7 @@ cases<QueueCase>(
     let sent = 0;
     const sending = async () => {
       for (; sent < sends; sent++) {
-        await queue.send(sent, within);
+        await queue.send(sent, { within });
       }
     };
     const { error, took } = await onVirtualClock(outcome(sending()));
@@ -256,7 +256,7 @@ test("a reader gets every item in order and ends when the queue is closed", asyn
   const queue = new Queue<number | undefined>("outgoing", 2);
   const items = [1, undefined, 3, 4, 5];
   const sending = (async () => {
-    for (const item of items) await queue.send(item, 1000);
+    for (const item of items) await queue.send(item, { within: 1000 });
     queue.close();
   })();
   const reading = (async () => {
@@ -274,16 +274,16 @@ test("a reader that left gets nothing any more", async () => {
   const first = queue.take(leaving.signal);
   const second = queue.take(new AbortController().signal);
   leaving.abort();
-  await onVirtualClock(queue.send(1, 1000));
+  await onVirtualClock(queue.send(1, { within: 1000 }));
   expect(await Promise.all([first, second])).toEqual([undefined, 1]);
 });
 
 test("senders keep their place in line", async () => {
   const queue = new Queue<string>("outgoing", 1);
   const { signal } = new AbortController();
-  const sending = ["a", "b", "c"].map((item) => queue.send(item, 1000));
+  const sending = ["a", "b", "c"].map((item) => queue.send(item, { within: 1000 }));
   const taken = [queue.take(signal)];
-  sending.push(queue.send("d", 1000));
+  sending.push(queue.send("d", { within: 1000 }));
   taken.push(queue.take(signal), queue.take(signal), queue.take(signal));
   expect(await onVirtualClock(Promise.all(taken))).toEqual(["a", "b", "c", "d"]);
   await Promise.all(sending);
@@ -292,11 +292,11 @@ test("senders keep their place in line", async () => {
 test("a sender that gave up leaves nothing behind", async () => {
   const queue = new Queue<string>("outgoing", 1);
   const { signal } = new AbortController();
-  await queue.send("a", 100);
-  const { error } = await onVirtualClock(outcome(queue.send("b", 100)));
+  await queue.send("a", { within: 100 });
+  const { error } = await onVirtualClock(outcome(queue.send("b", { within: 100 })));
   expectFailure(error, { kind: "timeout" });
   expect(await queue.take(signal)).toBe("a");
-  await queue.send("c", 100);
+  await queue.send("c", { within: 100 });
   expect(await queue.take(signal)).toBe("c");
 });
 
@@ -416,4 +416,18 @@ test("a gap that is over at once ends the wait for the next try too", async () =
   await vi.advanceTimersByTimeAsync(10);
   expect(worker.status).toEqual({ state: "running", restarts: 0 });
   void worker.stop(0);
+});
+
+test("a sender that has to end does not wait for room", async () => {
+  const queue = new Queue<string>("changes", 1);
+  await queue.send("a", { within: 1000 });
+  const caller = new AbortController();
+  const sending = outcome(queue.send("b", { within: 60_000, signal: caller.signal }));
+  await vi.advanceTimersByTimeAsync(10);
+  caller.abort();
+  expectFailure((await sending).error, { kind: "cancelled" });
+  const { signal } = new AbortController();
+  expect(await queue.take(signal)).toBe("a");
+  queue.close();
+  expect(await queue.take(signal)).toBeUndefined();
 });

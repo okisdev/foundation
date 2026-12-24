@@ -1,6 +1,6 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 import { backoff } from "./backoff.ts";
-import { type Attempt, call, checkCount, checkTime, sleep } from "./call.ts";
+import { type Attempt, type CallOptions, call, checkCount, checkTime, sleep } from "./call.ts";
 import { Failure, wordsOf } from "./failure.ts";
 import { missingOf, type Need, watch } from "./need.ts";
 
@@ -208,7 +208,7 @@ async function oneRun(
       () => "done" as const,
       (error: unknown) => ({ reason: wordsOf(error) }),
     );
-    const first = await Promise.race([run, silence, rests, left]);
+    let first = await Promise.race([run, silence, rests, left]);
     const lasted = seen - started;
     if (first === "silent" || first === "rests") {
       over.abort();
@@ -216,6 +216,8 @@ async function oneRun(
       const waited = new AbortController();
       await Promise.race([run, sleep(LAST_STEP, AbortSignal.any([letGo, waited.signal]))]);
       waited.abort();
+      // A gap that came in the meantime counts too.
+      first = await Promise.race([rests, Promise.resolve(first)]);
     }
     if (first === "silent") return { reason: `no sign of life for ${quiet} ms`, lasted };
     return typeof first === "string" ? first : { ...first, lasted };
@@ -244,14 +246,15 @@ export class Queue<T> {
     this.#capacity = capacity;
   }
 
-  /** Adds an item, and waits at most this long, in milliseconds, for room. */
-  async send(item: T, within: number): Promise<void> {
+  /** Adds an item, and waits for room until the deadline, or until the signal ends. In supervised work, that is the signal of the run. */
+  async send(item: T, options: Pick<CallOptions, "within" | "signal">): Promise<void> {
     let placed = false;
     const place = async ({ signal }: Attempt) => {
       await this.#place(item, signal);
       placed = true;
     };
-    await call(this.#name, { within }, place).catch((error: unknown) => {
+    const { within, signal } = options;
+    await call(this.#name, { within, signal }, place).catch((error: unknown) => {
       // It is in the queue, however late the call noticed.
       if (placed) return;
       const { kind, reason, peer, attempts } = Failure.from(error);

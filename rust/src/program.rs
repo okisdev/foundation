@@ -1,10 +1,4 @@
-use std::{
-    collections::BTreeMap,
-    ffi::OsString,
-    path::{Path, PathBuf},
-    process::Stdio,
-    time::Duration,
-};
+use std::{collections::BTreeMap, ffi::OsString, path::PathBuf, process::Stdio, time::Duration};
 
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
@@ -86,13 +80,15 @@ impl Program {
     ///
     /// Whatever it started ends with it, except for a program that moves into a process group of its own. A status other than zero is a refusal with its error output as the reason.
     pub async fn run(self, within: Duration, limit: usize) -> Result<Output, Failure> {
-        let name = Path::new(&self.path).file_name().unwrap_or_default();
-        Call::to(name.to_string_lossy(), within)
+        let name = self.path.file_name().unwrap_or_default();
+        let name = name.to_string_lossy().into_owned();
+        let stdout = Call::to(name.as_str(), within)
             .run(|_| self.once(limit))
-            .await
+            .await?;
+        Ok(Output { name, stdout })
     }
 
-    async fn once(&self, limit: usize) -> Result<Output, Failure> {
+    async fn once(&self, limit: usize) -> Result<Vec<u8>, Failure> {
         #[expect(clippy::disallowed_methods, reason = "this is the way through")]
         let mut command = Command::new(&self.path);
         command
@@ -121,7 +117,7 @@ impl Program {
         let (status, stdout, last_words) =
             tokio::try_join!(ended, call::read(stdout, limit), last_words(stderr))?;
         if status.success() {
-            return Ok(Output { stdout });
+            return Ok(stdout);
         }
         let words = [&last_words, &stdout]
             .into_iter()
@@ -136,6 +132,8 @@ impl Program {
 /// What a program printed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Output {
+    /// Who printed it, for the failures it gives.
+    name: String,
     /// Its standard output.
     pub stdout: Vec<u8>,
 }
@@ -144,7 +142,7 @@ impl Output {
     /// The output as text, without the line break at its end.
     pub fn text(self) -> Result<String, Failure> {
         let text = String::from_utf8(self.stdout)
-            .map_err(|_| Failure::broken("its output is not text"))?;
+            .map_err(|_| Failure::broken("its output is not text").by(&self.name, 1))?;
         Ok(text.trim_end_matches(['\r', '\n']).to_owned())
     }
 }

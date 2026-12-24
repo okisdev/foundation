@@ -24,7 +24,7 @@ export interface ProgramOptions extends Omit<CallOptions, "attempts"> {
 /** What a program printed. */
 export interface Output {
   stdout: Uint8Array;
-  /** The output as text, without the line break at its end. */
+  /** The output as text, without the line break at its end. Output that is no text is a `broken` failure. */
   text: () => string;
 }
 
@@ -50,7 +50,8 @@ export async function program(
     if (value !== undefined) env[name] = value;
   }
   Object.assign(env, variables);
-  return call(basename(path), { within, signal }, async (attempt) => {
+  const name = basename(path);
+  return call(name, { within, signal }, async (attempt) => {
     const child = spawn(path, args, {
       cwd: directory,
       env,
@@ -84,13 +85,21 @@ export async function program(
       if (how !== "status 0") {
         throw new Failure("refused", words || lastOf(stdout) || `it ended with ${how}`);
       }
-      return { stdout, text: () => new TextDecoder().decode(stdout).replace(/[\r\n]+$/, "") };
+      return { stdout, text: () => textOf(name, stdout).replace(/[\r\n]+$/, "") };
     } finally {
       attempt.signal.removeEventListener("abort", cut);
       process.removeListener("exit", end);
       cut();
     }
   });
+}
+
+function textOf(peer: string, output: Uint8Array): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(output);
+  } catch (error) {
+    throw new Failure("broken", "its output is not text", { peer, attempts: 1, cause: error });
+  }
 }
 
 function exit(child: ChildProcess): Promise<string> {

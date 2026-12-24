@@ -62,12 +62,7 @@ impl Call {
         F: FnOnce(Attempt) -> O,
         O: Future<Output = Result<T, Failure>>,
     {
-        let deadline = self.deadline();
-        let operation = operation(Attempt {
-            number: 1,
-            deadline,
-        });
-        self.finish(deadline, operation)
+        self.attempt(1, self.deadline(), operation)
             .await
             .map_err(|failure| failure.by(&self.peer, 1))
     }
@@ -78,15 +73,26 @@ impl Call {
             .unwrap_or_else(|| now + FAR_AWAY)
     }
 
-    async fn finish<T>(
+    async fn attempt<T, O>(
         &self,
+        number: u32,
         deadline: Instant,
-        operation: impl Future<Output = Result<T, Failure>>,
-    ) -> Result<T, Failure> {
-        timeout_at(deadline, operation).await.unwrap_or_else(|_| {
-            let reason = format!("no answer within {} ms", self.within.as_millis());
-            Err(Failure::new(Kind::Timeout, reason))
-        })
+        operation: impl FnOnce(Attempt) -> O,
+    ) -> Result<T, Failure>
+    where
+        O: Future<Output = Result<T, Failure>>,
+    {
+        let attempt = Attempt {
+            number,
+            within: self.within,
+            deadline,
+        };
+        let answer = attempt.in_time(operation(attempt)).await??;
+        // An operation that blocked its thread came back before the timer was looked at.
+        if Instant::now() > deadline {
+            return Err(attempt.late());
+        }
+        Ok(answer)
     }
 }
 
@@ -110,12 +116,12 @@ impl Repeatable {
         let mut last: Option<Failure> = None;
         let mut number = 1;
         loop {
-            let operation = operation(Attempt { number, deadline });
-            let mut failure = match call.finish(deadline, operation).await {
+            let mut failure = match call.attempt(number, deadline, &mut operation).await {
                 Ok(answer) => return Ok(answer),
                 Err(failure) => failure,
             };
-            if let (Kind::Timeout, Some(last)) = (failure.kind, last) {
+            let over = failure.kind == Kind::Timeout && Instant::now() >= deadline;
+            if let (true, Some(last)) = (over, last) {
                 let reason = format!("{}, and before that: {}", failure.reason, last.reason);
                 failure = failure.because(reason);
             }
@@ -140,6 +146,7 @@ impl Repeatable {
 #[derive(Clone, Copy, Debug)]
 pub struct Attempt {
     number: u32,
+    within: Duration,
     deadline: Instant,
 }
 
@@ -157,7 +164,7 @@ impl Attempt {
     /// Connects to a local socket. A socket that does not exist yet counts as unavailable.
     #[expect(clippy::disallowed_methods, reason = "this is the way through")]
     pub async fn unix(&self, path: impl AsRef<Path>) -> Result<UnixStream, Failure> {
-        let stream = self.connect(UnixStream::connect(path)).await;
+        let stream = self.in_time(UnixStream::connect(path)).await?;
         stream.map_err(|error| match error.kind() {
             io::ErrorKind::NotFound => Failure::unavailable("it is not running"),
             _ => error.into(),
@@ -167,14 +174,19 @@ impl Attempt {
     /// Connects over the network. The system looks a name up, and it finishes that even when nobody waits for it any more.
     #[expect(clippy::disallowed_methods, reason = "this is the way through")]
     pub async fn tcp(&self, address: impl ToSocketAddrs) -> Result<TcpStream, Failure> {
-        Ok(self.connect(TcpStream::connect(address)).await?)
+        Ok(self.in_time(TcpStream::connect(address)).await??)
     }
 
-    /// Keeps the deadline for an attempt that is used outside its call, too.
-    async fn connect<S>(&self, stream: impl Future<Output = io::Result<S>>) -> io::Result<S> {
-        timeout_at(self.deadline, stream)
+    /// Keeps the deadline, for an attempt that is used outside its call too.
+    async fn in_time<O: Future>(&self, operation: O) -> Result<O::Output, Failure> {
+        timeout_at(self.deadline, operation)
             .await
-            .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
+            .map_err(|_| self.late())
+    }
+
+    fn late(&self) -> Failure {
+        let reason = format!("no answer within {} ms", self.within.as_millis());
+        Failure::new(Kind::Timeout, reason)
     }
 }
 
@@ -191,4 +203,22 @@ pub async fn read(reader: impl AsyncRead + Unpin, limit: usize) -> Result<Vec<u8
         ));
     }
     Ok(answer)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::pending;
+
+    use super::*;
+
+    /// A connection that hangs is not a peer that is away.
+    #[tokio::test(start_paused = true)]
+    async fn an_attempt_outside_its_call_ends_with_a_timeout() {
+        let within = Duration::from_secs(1);
+        let call = Call::to("peer", within);
+        let attempt = call.run(async |attempt| Ok(attempt)).await.unwrap();
+        let failure = attempt.in_time(pending::<()>()).await.unwrap_err();
+        assert_eq!(failure.kind, Kind::Timeout);
+        assert_eq!(failure.reason, "no answer within 1000 ms");
+    }
 }

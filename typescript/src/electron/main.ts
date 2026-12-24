@@ -5,7 +5,7 @@
  */
 import type { IpcMain, IpcMainInvokeEvent, Net, PowerMonitor, WebContents, WebFrameMain } from "electron";
 
-import { call, sleep } from "../call.ts";
+import { call, checkTime, sleep } from "../call.ts";
 import { Failure } from "../failure.ts";
 import { type Need, need } from "../need.ts";
 import type { Run } from "../work.ts";
@@ -141,8 +141,17 @@ export interface PageOptions {
  * ```
  */
 export function pageOf(page: WebContents, { load, every }: PageOptions): (run: Run) => Promise<void> {
-  /** The run whose page owes an answer. A late one of an earlier run does not count. */
+  checkTime("every", every);
+  /** The last question that the page did not answer yet. An answer to an earlier one does not count. */
   let owing: symbol | undefined;
+  /** Asks, and returns how to say that the answer came. */
+  const ask = () => {
+    const question = Symbol("question");
+    owing = question;
+    return () => {
+      if (owing === question) owing = undefined;
+    };
+  };
   return async ({ signal, alive }) => {
     if (page.isDestroyed()) return;
     if (owing) {
@@ -155,33 +164,24 @@ export function pageOf(page: WebContents, { load, every }: PageOptions): (run: R
       page.off("render-process-gone", gone);
       if (signal.aborted || page.isDestroyed()) return;
     }
-    const run = Symbol("run");
-    const settle = () => {
-      if (owing === run) owing = undefined;
-    };
     const { promise: crashed, reject } = Promise.withResolvers<never>();
     const crash = (_event: unknown, { reason }: { reason: string }) => {
-      settle();
+      owing = undefined;
       reject(new Failure("broken", `the page ended: ${reason}`));
     };
     const keep = async () => {
-      owing = run;
       // A page that cannot be loaded does not hang.
-      await load().finally(settle);
+      await load().finally(ask());
       alive();
       while (!signal.aborted && !page.isDestroyed()) {
         if (page.isDevToolsOpened()) {
           alive();
         } else {
-          owing = run;
           // An answer can get lost when the page navigates, so the next question does not wait for it.
-          void page.executeJavaScript("0").then(
-            () => {
-              settle();
-              alive();
-            },
-            () => {},
-          );
+          void page
+            .executeJavaScript("0")
+            .finally(ask())
+            .then(alive, () => {});
         }
         await sleep(every, signal);
       }
@@ -197,7 +197,7 @@ export function pageOf(page: WebContents, { load, every }: PageOptions): (run: R
   };
 }
 
-/** A computer that is awake. Sleep closes its connections without a word, so work that holds one starts again afterwards. */
+/** A computer that is awake. Make one for the whole app, because it listens for as long as the app runs. Sleep closes its connections without a word, so work that holds one starts again afterwards. */
 export function awake(power: PowerMonitor): Need {
   const listeners = new Set<() => void>();
   let asleep = false;
