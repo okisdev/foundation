@@ -135,7 +135,7 @@ A part is a command on a machine:
 
 | Field | Meaning |
 | --- | --- |
-| `run` | The command, the same as on a laptop. In a check and a build, the tools of the `mise.toml` are there. A check also has the parent commit, `HEAD^`. A build gets the `VERSION` and leaves its files in `dist/`. What verifies a release starts with the `VERSION` and the published files, and with nothing of the repository. |
+| `run` | The command, the same as on a laptop. The check is called after it, so several steps go into one command of the repository, such as `make check`. In a check and a build, the tools of the `mise.toml` are there. A check also has the parent commit, `HEAD^`. A build gets the `VERSION` and leaves its files in `dist/`. What verifies a release starts with the `VERSION` and the published files, and with nothing of the repository. |
 | `runner` | `linux`, `linux-arm64`, `macos`, or `windows`. The first part of `first` also names the machine for the bookkeeping, so let it be `linux`. |
 | `paths` | The files it depends on, as Git pathspecs with spaces between them, the one that says what the command does included. Without it, all files. |
 | `cache`, `lock` | Folders to keep between runs, and the files that decide what is in them. Leave both out until the table of a run shows that preparing takes longer than a cache would. |

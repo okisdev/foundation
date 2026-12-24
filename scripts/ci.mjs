@@ -284,7 +284,7 @@ const runners = {
       writes: [],
       changelog: changelog && text,
     });
-    const env = { TAG: tag, NPM: String(npm !== undefined), MINUTES: String(minutes) };
+    const env = { COMMIT: "c0ffee", TAG: tag, NPM: String(npm !== undefined), MINUTES: String(minutes) };
     Object.assign(env, {
       BUILD: '[{ "run": "make dist", "runner": "linux" }]',
       VERIFY: verifyParts,
@@ -298,7 +298,7 @@ const runners = {
       return result;
     };
     const { outputs: allowed } = await next("build", "build", "version");
-    Object.assign(env, { VERSION: allowed.version, COMMIT: allowed.commit });
+    env.VERSION = allowed.version;
     if (moved) here.change((world) => (world.commit = "decade"));
     const machine = (name) => {
       const folder = join(here.work, name);

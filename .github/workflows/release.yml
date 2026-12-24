@@ -39,6 +39,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  COMMIT: ${{ github.sha }} # the one that every part builds, wherever the tag goes meanwhile
   GH_REPO: ${{ github.repository }}
   MAIN: ${{ github.event.repository.default_branch }}
   TAG: ${{ github.ref_name }}
@@ -58,7 +59,6 @@ jobs:
     permissions:
       contents: read
     outputs:
-      commit: ${{ steps.version.outputs.commit }}
       version: ${{ steps.version.outputs.version }}
     steps:
       - id: version
@@ -78,14 +78,13 @@ jobs:
           done
           number='(0|[1-9][0-9]*)'
           [[ "$TAG" =~ ^v$number\.$number\.$number(-[a-z]+\.$number)?$ ]] || stop "$TAG is not a version, such as v1.2.3 or v1.2.3-beta.4"
-          commit=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)
-          standing=$(gh api "repos/$GH_REPO/compare/$MAIN...$commit" --jq .status)
+          standing=$(gh api "repos/$GH_REPO/compare/$MAIN...$COMMIT" --jq .status)
           [[ "$standing" == identical || "$standing" == behind ]] || stop "$TAG is not on $MAIN"
-          printf 'commit=%s\nversion=%s\n' "$commit" "${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ steps.version.outputs.commit }}
+          ref: ${{ github.sha }}
       # A release starts from nothing, so no cache can put something into it.
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
@@ -115,7 +114,6 @@ jobs:
       contents: write # creates the release
       id-token: write # tells npm which workflow this is
     env:
-      COMMIT: ${{ needs.build.outputs.commit }}
       NPM: ${{ inputs.npm }}
       VERSION: ${{ needs.build.outputs.version }}
     outputs:
@@ -149,7 +147,7 @@ jobs:
           sums=$(shasum -a 256 -- *)
 
           # Everything that can say no is asked before the first file goes out.
-          [[ "$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)" == "$COMMIT" ]] || stop "$TAG was moved after the build"
+          [[ "$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)" == "$COMMIT" ]] || stop "$TAG was moved after this release began"
           published() {
             local answer
             answer=$(npm view "$1" dist.integrity --json --prefer-online) ||

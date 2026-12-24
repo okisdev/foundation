@@ -45,7 +45,7 @@ const gh = {
       });
     if (path.endsWith("/actions/artifacts"))
       answer({ artifacts: world.artifacts.filter(({ name }) => name === fields.name) });
-    if (path.includes("/commits/tags/")) answer({ sha: world.commit });
+    if (path.includes("/commits/refs/tags/")) answer({ sha: world.commit });
     if (path.endsWith(`/compare/main...${world.commit}`)) answer({ status: world.standing });
     if (path.endsWith("/releases/latest")) {
       if (world.away) leave(1, "", "gh: Bad Gateway (HTTP 502)");
