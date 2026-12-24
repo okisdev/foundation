@@ -1,0 +1,178 @@
+import { backoff } from "./backoff.ts";
+import { Failure } from "./failure.ts";
+
+const LONGEST_WAIT = 5000;
+const LONGEST_TIMER = 2 ** 31 - 1;
+
+export interface CallOptions {
+  /** The deadline for the whole call, in milliseconds: every attempt, and the answer to its last byte. */
+  within: number;
+  /** Says that the call is safe to try this many times in all. Only a failure that can pass is tried again. */
+  attempts?: number;
+  /** Ends the call when its caller goes away. */
+  signal?: AbortSignal | undefined;
+}
+
+export interface Attempt {
+  /** Which attempt this is, starting at 1. */
+  number: number;
+  /** Ends when the call does. Hand it to everything the attempt starts, or that goes on without a caller. */
+  signal: AbortSignal;
+  /** The time left for this attempt and every later one, for a peer that wants to be told. */
+  remaining: () => number;
+}
+
+/**
+ * Makes one call to `peer`, a name a person knows. It answers, or throws a {@link Failure}, by its deadline whatever the operation does.
+ *
+ * ```ts
+ * const user = await call("database", { within: 2000 }, ({ signal }) => client.query(sql, { signal }));
+ * ```
+ */
+export async function call<T>(
+  peer: string,
+  options: CallOptions,
+  operation: (attempt: Attempt) => Promise<T>,
+): Promise<T> {
+  const { within, attempts = 1, signal } = options;
+  checkTime("within", within);
+  checkCount("attempts", attempts);
+  const deadline = performance.now() + within;
+  const remaining = () => Math.max(0, deadline - performance.now());
+  const end = new AbortController();
+  let number = 1;
+  let last: Failure | undefined;
+
+  const expire = () => {
+    const before = last ? `, and before that: ${last.reason}` : "";
+    end.abort(new Failure("timeout", `no answer within ${within} ms${before}`));
+  };
+  const leave = () => end.abort(new Failure("cancelled", "the caller went away"));
+  const timer = setTimeout(expire, within);
+  if (signal?.aborted) leave();
+  signal?.addEventListener("abort", leave, { once: true });
+  const ended = new Promise<never>((_, reject) => {
+    const fail = () => reject(end.signal.reason);
+    if (end.signal.aborted) fail();
+    end.signal.addEventListener("abort", fail, { once: true });
+  });
+  ended.catch(() => {});
+
+  try {
+    for (; ; number++) {
+      const over = new AbortController();
+      try {
+        end.signal.throwIfAborted();
+        const attempt = { number, signal: over.signal, remaining };
+        return await Promise.race([operation(attempt), ended]);
+      } catch (error) {
+        if (end.signal.aborted) throw end.signal.reason;
+        const failure = Failure.from(error);
+        const wait = Math.max(backoff(number, LONGEST_WAIT), failure.retryAfter ?? 0);
+        if (failure.kind !== "unavailable" || number >= attempts || wait >= remaining()) throw failure;
+        last = failure;
+        over.abort();
+        await Promise.race([sleep(wait, end.signal), ended]);
+        // A busy runtime can wake up late.
+        if (remaining() <= 0) throw failure;
+      } finally {
+        // Nothing the attempt started goes on without a deadline.
+        over.abort();
+      }
+    }
+  } catch (error) {
+    throw Failure.from(error).by(peer, number);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", leave);
+  }
+}
+
+/**
+ * Reads an answer to its end, and stops with a failure once it passes `limit` bytes.
+ *
+ * The signal of the attempt ends the reading, also when whatever sends the answer ignores it.
+ */
+export async function read(
+  stream: ReadableStream<Uint8Array> | AsyncIterable<Uint8Array>,
+  limit: number,
+  signal: AbortSignal,
+): Promise<Uint8Array> {
+  checkCount("limit", limit, 0);
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of chunksOf(stream, signal)) {
+    size += chunk.byteLength;
+    if (size > limit) throw new Failure("too_large", `the answer is larger than ${limit} bytes`);
+    chunks.push(chunk);
+  }
+  return join(chunks, size);
+}
+
+export function join(chunks: readonly Uint8Array[], size: number): Uint8Array {
+  const answer = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    answer.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return answer;
+}
+
+/** The pieces of a stream. Not every browser can go through a stream with `for await`, so this asks its reader. */
+export async function* chunksOf(
+  stream: ReadableStream<Uint8Array> | AsyncIterable<Uint8Array>,
+  signal: AbortSignal,
+): AsyncGenerator<Uint8Array, void> {
+  if (!("getReader" in stream)) {
+    for await (const chunk of stream) {
+      signal.throwIfAborted();
+      yield chunk;
+    }
+    return;
+  }
+  const reader = stream.getReader();
+  const cancel = () => void reader.cancel(signal.reason).catch(() => {});
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) return;
+      yield value;
+    }
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    cancel();
+  }
+}
+
+/** Waits, and returns early when the signal ends. With `Infinity`, only the signal ends it. */
+export function sleep(time: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = time === Infinity ? undefined : setTimeout(finish, time);
+    signal.addEventListener("abort", finish, { once: true });
+  });
+}
+
+/** A timer of the platform fires at once when its time is not a number or too long, so such a time is a mistake in the program. */
+export function checkTime(name: string, time: number): void {
+  if (!(time >= 0 && time <= LONGEST_TIMER)) {
+    throw new RangeError(`${name} is ${time}, not a time between 0 and ${LONGEST_TIMER} ms`);
+  }
+}
+
+/** Not a number compares as neither more nor less, and would pass every limit. */
+export function checkCount(name: string, count: number, least = 1): void {
+  if (!(count >= least)) throw new RangeError(`${name} is ${count}, not a number from ${least}`);
+}

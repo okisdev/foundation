@@ -1,0 +1,142 @@
+{
+  "rules": {
+    "no-restricted-globals": [
+      "error",
+      {
+        "name": "fetch",
+        "message": "It has no deadline. Use `request`."
+      },
+      {
+        "name": "XMLHttpRequest",
+        "message": "It has no deadline. Use `request`."
+      }
+    ],
+    "no-restricted-properties": [
+      "error",
+      {
+        "object": "globalThis",
+        "property": "fetch",
+        "message": "It has no deadline. Use `request`."
+      },
+      {
+        "object": "window",
+        "property": "fetch",
+        "message": "It has no deadline. Use `request`."
+      },
+      {
+        "object": "self",
+        "property": "fetch",
+        "message": "It has no deadline. Use `request`."
+      },
+      {
+        "object": "ipcRenderer",
+        "property": "invoke",
+        "message": "The page waits forever when the app does not answer, and learns nothing when it fails. Use `connect`, and `bridge` in the preload script."
+      },
+      {
+        "object": "ipcRenderer",
+        "property": "send",
+        "message": "The page waits forever when the app does not answer, and learns nothing when it fails. Use `connect`, and `bridge` in the preload script."
+      },
+      {
+        "object": "ipcRenderer",
+        "property": "sendSync",
+        "message": "The page waits forever when the app does not answer, and learns nothing when it fails. Use `connect`, and `bridge` in the preload script."
+      },
+      {
+        "object": "ipcMain",
+        "property": "handle",
+        "message": "Any page can call it, and it goes on when the page is gone. Use `serve`."
+      },
+      {
+        "object": "ipcMain",
+        "property": "on",
+        "message": "Any page can call it, and it goes on when the page is gone. Use `serve`."
+      },
+      {
+        "object": "localStorage",
+        "property": "setItem",
+        "message": "Nothing checks it when it is read again. Use `openStore` with `textSlot`."
+      },
+      {
+        "object": "AsyncStorage",
+        "property": "setItem",
+        "message": "Nothing checks it when it is read again. Use `openStore` with `textSlot`."
+      }
+    ],
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "node:child_process",
+            "message": "It has no deadline and passes every secret on. Use `program`."
+          },
+          {
+            "name": "child_process",
+            "message": "It has no deadline and passes every secret on. Use `program`."
+          },
+          {
+            "name": "node:https",
+            "message": "It has no deadline. Use `request`."
+          },
+          {
+            "name": "https",
+            "message": "It has no deadline. Use `request`."
+          },
+          {
+            "name": "node:http",
+            "importNames": ["default", "get", "request"],
+            "message": "It has no deadline. Use `request`, and import `createServer` by its name."
+          },
+          {
+            "name": "http",
+            "importNames": ["default", "get", "request"],
+            "message": "It has no deadline. Use `request`, and import `createServer` by its name."
+          },
+          {
+            "name": "node:net",
+            "importNames": ["default", "Socket", "connect", "createConnection"],
+            "message": "It has no deadline. Connect inside `call`, hand on its signal, and allow this line with that reason."
+          },
+          {
+            "name": "net",
+            "importNames": ["default", "Socket", "connect", "createConnection"],
+            "message": "It has no deadline. Connect inside `call`, hand on its signal, and allow this line with that reason."
+          },
+          {
+            "name": "node:tls",
+            "importNames": ["default", "connect"],
+            "message": "It has no deadline. Connect inside `call`, hand on its signal, and allow this line with that reason."
+          },
+          {
+            "name": "tls",
+            "importNames": ["default", "connect"],
+            "message": "It has no deadline. Connect inside `call`, hand on its signal, and allow this line with that reason."
+          },
+          {
+            "name": "node:fs",
+            "importNames": ["createWriteStream", "default", "promises", "writeFile", "writeFileSync"],
+            "message": "A crash can leave half a file. Use `openStore`, or `replace` for other formats, and import what reads by its name."
+          },
+          {
+            "name": "fs",
+            "importNames": ["createWriteStream", "default", "promises", "writeFile", "writeFileSync"],
+            "message": "A crash can leave half a file. Use `openStore`, or `replace` for other formats, and import what reads by its name."
+          },
+          {
+            "name": "node:fs/promises",
+            "importNames": ["default", "writeFile"],
+            "message": "A crash can leave half a file. Use `openStore`, or `replace` for other formats, and import what reads by its name."
+          },
+          {
+            "name": "fs/promises",
+            "importNames": ["default", "writeFile"],
+            "message": "A crash can leave half a file. Use `openStore`, or `replace` for other formats, and import what reads by its name."
+          }
+        ]
+      }
+    ],
+    "typescript/no-floating-promises": "error"
+  }
+}
