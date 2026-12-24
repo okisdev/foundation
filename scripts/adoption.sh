@@ -113,7 +113,7 @@ export OXLINT_TSGOLINT_PATH="$bin/tsgolint"
 test "$(node app.ts)" = adopted
 refuses_line() {
   printf '%s\n' "$2" >around.ts
-  refuses "$1" "$bin/oxlint" --type-aware --deny-warnings
+  refuses "$1" "$bin/oxlint" --type-aware --deny-warnings --format default
 }
 refuses_line 'Use `request`' 'export const around = () => fetch("https://example.com");'
 refuses_line 'Use `request`' 'export const around = () => globalThis.fetch("https://example.com");'
