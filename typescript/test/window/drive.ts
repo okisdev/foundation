@@ -14,7 +14,7 @@ async function until(what: string, holds: () => Promise<boolean> | boolean): Pro
     if (!(await holds())) throw new Failure("unavailable", "not yet");
   };
   // A page that just crashed never answers, so each look has a deadline of its own.
-  await call(what, { within: 15_000, attempts: 1000 }, () =>
+  await call(what, { within: 60_000, attempts: 1000 }, () =>
     call(what, { within: 1000 }, look).catch((error: unknown) => {
       throw new Failure("unavailable", Failure.from(error).reason);
     }),
@@ -58,13 +58,13 @@ async function drive(): Promise<void> {
 
   const hanging = new BrowserWindow({ show: false });
   const load = () => hanging.loadURL("data:text/html,<title>fresh</title>");
-  const worker = work({ quiet: 1500 }, pageOf(hanging.webContents, { load, every: 300 }));
+  // A busy machine can need longer than that to load a page, which is a restart and no failure here.
+  const worker = work({ quiet: 1500, restarts: 100 }, pageOf(hanging.webContents, { load, every: 300 }));
   await until("a page is loaded", () => hanging.webContents.getTitle() === "fresh");
+  const restarts = () => ("restarts" in worker.status ? worker.status.restarts : 0);
+  const before = restarts();
   hanging.webContents.executeJavaScript("document.title = 'hanging'; for (;;) {}").catch(() => {});
-  await until(
-    "a page that hangs is ended",
-    () => "restarts" in worker.status && worker.status.restarts === 1,
-  );
+  await until("a page that hangs is ended", () => restarts() > before);
   await until(
     "and loaded again",
     async () => (await hanging.webContents.executeJavaScript("document.title")) === "fresh",

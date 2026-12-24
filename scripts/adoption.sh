@@ -75,7 +75,7 @@ cat >package.json <<EOF
   }
 }
 EOF
-pnpm install --offline --silent
+pnpm install --prefer-offline --silent
 cat >.oxlintrc.json <<'EOF'
 { "extends": ["./node_modules/@okisdev/foundation/oxlint.json"] }
 EOF
