@@ -64,7 +64,11 @@ export async function call<T>(
       try {
         end.signal.throwIfAborted();
         const attempt = { number, signal: over.signal, remaining };
-        return await Promise.race([operation(attempt), ended]);
+        const answer = await Promise.race([operation(attempt), ended]);
+        // An operation that kept the runtime busy came back before the timer could fire.
+        if (performance.now() > deadline) expire();
+        end.signal.throwIfAborted();
+        return answer;
       } catch (error) {
         if (end.signal.aborted) throw end.signal.reason;
         const failure = Failure.from(error);
@@ -104,7 +108,8 @@ export async function read(
   for await (const chunk of chunksOf(stream, signal)) {
     size += chunk.byteLength;
     if (size > limit) throw new Failure("too_large", `the answer is larger than ${limit} bytes`);
-    chunks.push(chunk);
+    // Its sender may use the same memory for the next one.
+    chunks.push(chunk.slice());
   }
   return join(chunks, size);
 }
@@ -125,10 +130,7 @@ export async function* chunksOf(
   signal: AbortSignal,
 ): AsyncGenerator<Uint8Array, void> {
   if (!("getReader" in stream)) {
-    for await (const chunk of stream) {
-      signal.throwIfAborted();
-      yield chunk;
-    }
+    yield* itemsOf(stream, signal);
     return;
   }
   const reader = stream.getReader();
@@ -145,6 +147,30 @@ export async function* chunksOf(
   } finally {
     signal.removeEventListener("abort", cancel);
     cancel();
+  }
+}
+
+/** `for await` would wait for an item that never comes, also after the signal ended. */
+async function* itemsOf<T>(items: AsyncIterable<T>, signal: AbortSignal): AsyncGenerator<T, void> {
+  const iterator = items[Symbol.asyncIterator]();
+  let end: (() => void) | undefined;
+  const over = new Promise<never>((_, reject) => {
+    end = () => reject(signal.reason);
+  });
+  over.catch(() => {});
+  signal.addEventListener("abort", end!, { once: true });
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const { done, value } = await Promise.race([iterator.next(), over]);
+      signal.throwIfAborted();
+      if (done) return;
+      yield value;
+    }
+  } finally {
+    signal.removeEventListener("abort", end!);
+    // Not awaited, because it can hang like the item before it.
+    Promise.resolve(iterator.return?.()).catch(() => {});
   }
 }
 

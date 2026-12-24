@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { read } from "../src/call.ts";
 import { call, Failure, type Kind, request } from "../src/index.ts";
 import { program } from "../src/node/index.ts";
 import { CALL_FIELDS, type CallCase, type Expect, perform, runCall } from "./peer.ts";
@@ -24,6 +25,26 @@ describe("on a virtual clock", () => {
     const { error, took } = await onVirtualClock(outcome(running));
     expectFailure(error, { kind: "timeout" });
     expectTook(took, [1000, 1000]);
+  });
+
+  test("an operation that keeps the runtime busy past the deadline is late", async () => {
+    const busy = call("counting", { within: 100 }, async () => {
+      vi.setSystemTime(Date.now() + 200);
+      const now = performance.now();
+      vi.spyOn(performance, "now").mockReturnValue(now + 200);
+      return "done";
+    });
+    expect((await outcome(busy)).error).toMatchObject({ kind: "timeout" });
+    vi.restoreAllMocks();
+  });
+
+  test("an answer that comes after the caller left does not count", async () => {
+    const caller = new AbortController();
+    const left = call("leaving", { within: 100, signal: caller.signal }, async () => {
+      caller.abort();
+      return "done";
+    });
+    expect((await outcome(left)).error).toMatchObject({ kind: "cancelled" });
   });
 
   test("a mistake in the program is broken, keeps its cause, and is not tried again", async () => {
@@ -261,6 +282,29 @@ describe("request", () => {
     const before = sent;
     await delay(100);
     expect(sent).toBe(before);
+  });
+
+  test("a sender that uses the same memory again does not change what was read", async () => {
+    async function* sender() {
+      const memory = new Uint8Array(1);
+      for (const byte of [1, 2, 3]) {
+        memory[0] = byte;
+        yield memory;
+      }
+    }
+    expect([...(await read(sender(), 10, new AbortController().signal))]).toEqual([1, 2, 3]);
+  });
+
+  test("reading ends with its signal when the next piece never comes, and tells the sender", async () => {
+    const told = vi.fn(async () => ({ done: true as const, value: undefined }));
+    const sender = {
+      [Symbol.asyncIterator]: () => ({ next: () => new Promise<never>(() => {}), return: told }),
+    };
+    const over = new AbortController();
+    const reading = read(sender, 10, over.signal);
+    over.abort(new Error("enough"));
+    await expect(reading).rejects.toThrow("enough");
+    expect(told).toHaveBeenCalledOnce();
   });
 
   test("a browser that cannot go through a stream with `for await` reads it too", async () => {
