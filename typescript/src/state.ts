@@ -93,7 +93,8 @@ export class Store<T> {
       try {
         this.#stored = encode(format, found.value);
       } catch {
-        // `parse` can make something of it that could not be saved like this. Then the next save writes in any case.
+        // `parse` can make something of it that could not be saved like this.
+        this.#stored = found.seen;
       }
     }
     this.setAside = found.setAside;

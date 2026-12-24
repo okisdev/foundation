@@ -180,6 +180,9 @@ describe("what JSON would turn into something else", () => {
     await store.set(Object.assign(new Preferences(), { theme: undefined }));
     const again = await openStore(slot, format);
     expect(again.value).toBeInstanceOf(Preferences);
+    const written = vi.spyOn(slot, "write");
+    await again.set(Object.assign(new Preferences(), { theme: undefined }));
+    expect(written).not.toHaveBeenCalled();
     await again.set(format.initial);
     expect((await openStore(slot, format)).value.theme).toBe("dark");
   });
