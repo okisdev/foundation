@@ -47,8 +47,7 @@ async function hasExpoGo(udid: string): Promise<boolean> {
 }
 
 async function fetchExpoGo(): Promise<string> {
-  const { signal } = over;
-  const asked = { within: minutes(1), limit: 1024 * 1024, attempts: 3, signal };
+  const asked = { within: minutes(1), limit: 1024 * 1024, attempts: 3, signal: over.signal };
   const versions = (await request("https://api.expo.dev/v2/versions/latest", asked)).json() as {
     data: { sdkVersions: Record<string, { iosClientUrl: string }> };
   };
@@ -163,7 +162,27 @@ const service = `http://127.0.0.1:${await listen(server)}`;
 await rm(home, { recursive: true, force: true });
 await mkdir(home, { recursive: true });
 await cp(join(root, "examples/phone"), home, { recursive: true });
+await cp(join(import.meta.dirname, "Drive.tsx"), join(home, "Drive.tsx"));
+const index = await readFile(join(home, "index.ts"), "utf8");
+await writeFile(join(home, "index.ts"), index.replaceAll("App", "Drive"));
+const tarball = (
+  await run("pnpm", ["pack", "--config.ignore-scripts=true", "--pack-destination", home], minutes(1))
+)
+  .trim()
+  .split("\n")
+  .at(-1)!;
 const manifest = JSON.parse(await readFile(join(home, "package.json"), "utf8"));
+manifest.dependencies["@okisdev/foundation"] = `file:${tarball}`;
+await writeFile(join(home, "package.json"), JSON.stringify(manifest, null, 2));
+await run("pnpm", ["install", "--ignore-workspace"], minutes(5), home);
+const lint = [join(root, "node_modules/oxlint/bin/oxlint"), "--type-aware", "--deny-warnings", "--no-ignore"];
+await Promise.all([
+  run("pnpm", ["types"], minutes(2), home),
+  run("node", [...lint, "App.tsx", "index.ts"], minutes(1), home, {
+    OXLINT_TSGOLINT_PATH: join(root, "node_modules/.bin/tsgolint"),
+  }),
+]);
+console.log("the example compiles and passes its lint with the package as it ships");
 
 interface Phone {
   udid: string;
@@ -183,80 +202,35 @@ const phone = wanted
   : (phones.find(({ state }) => state === "Booted") ?? phones.find(({ name }) => name.startsWith("iPhone")));
 if (!phone) throw new Error("there is no iOS simulator");
 const wasOff = phone.state !== "Booted";
+// A new simulator comes without it. Only this goes on while it starts, because the start needs every core.
+const fetching = phone.lastUsedAt || phone.lastBootedAt ? undefined : fetchExpoGo();
+// A failure counts once the simulator runs, because one that still starts cannot be shut down.
+fetching?.catch(() => {});
+if (wasOff) await simctl("bootstatus", phone.udid, "-b");
+console.log("the simulator runs");
 const { udid } = phone;
+const free = createServer();
+const port = await listen(free);
+await new Promise((resolve) => free.close(resolve));
 
-async function preparePhone({ name, lastUsedAt, lastBootedAt }: Phone): Promise<void> {
-  const fetching = lastUsedAt || lastBootedAt ? undefined : fetchExpoGo();
-  // Its failure counts once the simulator runs, because one that still starts cannot be shut down.
-  fetching?.catch(() => {});
-  if (wasOff) await simctl("bootstatus", udid, "-b");
-  console.log("the simulator runs");
+const bundler = program("pnpm", ["exec", "expo", "start", "--go", "--localhost", "--port", String(port)], {
+  within: minutes(15),
+  limit: 10 * 1024 * 1024,
+  signal: over.signal,
+  directory: home,
+  variables: { CI: "1", EXPO_NO_TELEMETRY: "1", EXPO_PUBLIC_SERVICE: service },
+}).catch((error: unknown) => {
+  if (!over.signal.aborted) console.error(error);
+});
+
+try {
   if (!(await hasExpoGo(udid))) await simctl("install", udid, await (fetching ?? fetchExpoGo()));
   // Otherwise the system asks a person whether the link may open the app, and nobody is there.
   const approval = "com.apple.launchservices.schemeapproval";
   const link = "com.apple.CoreSimulator.CoreSimulatorBridge-->exp";
   await simctl("spawn", udid, "defaults", "write", approval, link, EXPO_GO);
-  console.log(`${name} is ready`);
-}
-
-const free = createServer();
-const port = await listen(free);
-await new Promise((resolve) => free.close(resolve));
-let bundler: Promise<unknown> | undefined;
-
-async function prepareApp(): Promise<void> {
-  await cp(join(import.meta.dirname, "Drive.tsx"), join(home, "Drive.tsx"));
-  const index = await readFile(join(home, "index.ts"), "utf8");
-  await writeFile(join(home, "index.ts"), index.replaceAll("App", "Drive"));
-  const packed = await run(
-    "pnpm",
-    ["pack", "--config.ignore-scripts=true", "--pack-destination", home],
-    minutes(1),
-  );
-  manifest.dependencies["@okisdev/foundation"] = `file:${packed.trim().split("\n").at(-1)}`;
-  await writeFile(join(home, "package.json"), JSON.stringify(manifest, null, 2));
-  await run("pnpm", ["install", "--ignore-workspace"], minutes(5), home);
-  bundler = program("pnpm", ["exec", "expo", "start", "--go", "--localhost", "--port", String(port)], {
-    within: minutes(15),
-    limit: 10 * 1024 * 1024,
-    signal: over.signal,
-    directory: home,
-    variables: { CI: "1", EXPO_NO_TELEMETRY: "1", EXPO_PUBLIC_SERVICE: service },
-  }).catch((error: unknown) => {
-    if (!over.signal.aborted) console.error(error);
-  });
-  const lint = [
-    join(root, "node_modules/oxlint/bin/oxlint"),
-    "--type-aware",
-    "--deny-warnings",
-    "--no-ignore",
-  ];
-  await Promise.all([
-    run("pnpm", ["types"], minutes(2), home),
-    run("node", [...lint, "App.tsx", "index.ts"], minutes(1), home, {
-      OXLINT_TSGOLINT_PATH: join(root, "node_modules/.bin/tsgolint"),
-    }),
-    bundle(),
-  ]);
-  console.log("the example compiles and passes its lint with the package as it ships");
-}
-
-/** Asks for what the phone will ask for first, so that it does not wait for it. */
-async function bundle(): Promise<void> {
-  const at = `http://127.0.0.1:${port}`;
-  const { signal } = over;
-  await request(`${at}/status`, { within: minutes(3), limit: 1000, attempts: 1000, signal });
-  const asked = { within: minutes(3), limit: 100 * 1024 * 1024, signal };
-  const headers = { accept: "application/expo+json", "expo-platform": "ios" };
-  const { launchAsset } = (await request(at, { ...asked, headers })).json() as {
-    launchAsset: { url: string };
-  };
-  await request(launchAsset.url, asked);
-}
-
-const preparing = [preparePhone(phone), prepareApp()];
-try {
-  await Promise.all(preparing);
+  console.log(`${phone.name} is ready`);
+  await request(`http://127.0.0.1:${port}/status`, { within: minutes(3), limit: 1000, attempts: 1000 });
   // An app that is still open from before would go on with the service it knows.
   await simctl("terminate", udid, EXPO_GO).catch(() => {});
   await simctl("openurl", udid, `exp://127.0.0.1:${port}`);
@@ -277,8 +251,7 @@ try {
   console.log("phone: ok");
 } finally {
   over.abort();
-  // What is still being prepared would otherwise start the simulator again.
-  await Promise.allSettled([...preparing, bundler]);
+  await bundler;
   await simctl("terminate", udid, EXPO_GO).catch(() => {});
   server.closeAllConnections();
   server.close();
