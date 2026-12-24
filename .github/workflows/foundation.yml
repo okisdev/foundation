@@ -1,0 +1,38 @@
+name: foundation
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  check:
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/check.yml
+    with:
+      minutes: 15
+      first: |
+        [
+          { "run": "make check", "runner": "linux", "cache": "rust/target ~/.cargo/registry", "lock": "rust/Cargo.lock" },
+          { "run": "make check", "runner": "macos", "cache": "rust/target ~/.cargo/registry", "lock": "rust/Cargo.lock" },
+          { "run": "make phone", "runner": "macos", "paths": "typescript Makefile :!*.md" }
+        ]
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: check
+    permissions:
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/release.yml
+    with:
+      minutes: 10
+      build: |
+        [{ "run": "make dist", "runner": "linux" }]
+      verify: |
+        [{ "run": "npm install \"./okisdev-foundation-$VERSION.tgz\" && node -e 'import(\"@okisdev/foundation/node\")'", "runner": "linux" }]
