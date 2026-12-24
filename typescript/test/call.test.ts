@@ -285,14 +285,15 @@ describe("request", () => {
   });
 
   test("a sender that uses the same memory again does not change what was read", async () => {
-    async function* sender() {
-      const memory = new Uint8Array(1);
+    async function* sender(memory: Uint8Array) {
       for (const byte of [1, 2, 3]) {
         memory[0] = byte;
         yield memory;
       }
     }
-    expect([...(await read(sender(), 10, new AbortController().signal))]).toEqual([1, 2, 3]);
+    for (const memory of [new Uint8Array(1), Buffer.alloc(1)]) {
+      expect([...(await read(sender(memory), 10, new AbortController().signal))]).toEqual([1, 2, 3]);
+    }
   });
 
   test("reading ends with its signal when the next piece never comes, and tells the sender", async () => {
@@ -305,6 +306,16 @@ describe("request", () => {
     over.abort(new Error("enough"));
     await expect(reading).rejects.toThrow("enough");
     expect(told).toHaveBeenCalledOnce();
+  });
+
+  test("a sender that came to its end is not told to stop", async () => {
+    const told = vi.fn(() => {
+      throw new Error("it is over already");
+    });
+    const next = async () => ({ done: true as const, value: undefined });
+    const sender = { [Symbol.asyncIterator]: () => ({ next, return: told }) };
+    expect(await read(sender, 10, new AbortController().signal)).toHaveLength(0);
+    expect(told).not.toHaveBeenCalled();
   });
 
   test("a browser that cannot go through a stream with `for await` reads it too", async () => {

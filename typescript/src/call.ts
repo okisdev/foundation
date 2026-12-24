@@ -109,7 +109,7 @@ export async function read(
     size += chunk.byteLength;
     if (size > limit) throw new Failure("too_large", `the answer is larger than ${limit} bytes`);
     // Its sender may use the same memory for the next one.
-    chunks.push(chunk.slice());
+    chunks.push(new Uint8Array(chunk));
   }
   return join(chunks, size);
 }
@@ -153,24 +153,26 @@ export async function* chunksOf(
 /** `for await` would wait for an item that never comes, also after the signal ended. */
 async function* itemsOf<T>(items: AsyncIterable<T>, signal: AbortSignal): AsyncGenerator<T, void> {
   const iterator = items[Symbol.asyncIterator]();
-  let end: (() => void) | undefined;
-  const over = new Promise<never>((_, reject) => {
-    end = () => reject(signal.reason);
-  });
-  over.catch(() => {});
-  signal.addEventListener("abort", end!, { once: true });
+  let giveUp: ((reason: unknown) => void) | undefined;
+  const end = () => giveUp?.(signal.reason);
+  signal.addEventListener("abort", end, { once: true });
+  let finished = false;
   try {
     for (;;) {
       signal.throwIfAborted();
-      const { done, value } = await Promise.race([iterator.next(), over]);
+      const next = await new Promise<IteratorResult<T>>((resolve, reject) => {
+        giveUp = reject;
+        iterator.next().then(resolve, reject);
+      });
       signal.throwIfAborted();
-      if (done) return;
-      yield value;
+      finished = next.done === true;
+      if (next.done) return;
+      yield next.value;
     }
   } finally {
-    signal.removeEventListener("abort", end!);
+    signal.removeEventListener("abort", end);
     // Not awaited, because it can hang like the item before it.
-    Promise.resolve(iterator.return?.()).catch(() => {});
+    if (!finished) void (async () => iterator.return?.())().catch(() => {});
   }
 }
 
