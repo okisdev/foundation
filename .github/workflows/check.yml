@@ -77,7 +77,7 @@ jobs:
             and (keys - ["cache", "lock", "paths", "run", "runner"] == [])
             and (.run // "" | test("\\S")) and (.runner // "" | test("\\S")))' <<< "$PARTS" > /dev/null ||
             stop "Not a list of parts, each with run and runner, and perhaps paths, cache, and lock: $PARTS"
-          unknown=$(jq -r --argjson machines "$MACHINES" '[.[].runner | select($machines[.] == null)][0] // empty' <<< "$PARTS")
+          unknown=$(jq -r --argjson machines "$MACHINES" '[.[].runner | select($machines[.] // "" | test("\\S") | not)][0] // empty' <<< "$PARTS")
           [[ -z "$unknown" ]] || stop "No machine is called $unknown. There are: $(jq -r 'keys | join(", ")' <<< "$MACHINES")"
           set -f
           left='[]'

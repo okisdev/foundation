@@ -73,7 +73,7 @@ jobs:
           for parts in "$BUILD" "$VERIFY"; do
             jq -e 'type == "array" and length > 0 and all(.[]; type == "object" and (keys == ["run", "runner"])
               and all(.[]; type == "string" and test("\\S")))' <<< "$parts" > /dev/null || stop "Not a list of parts, each with run and runner: $parts"
-            unknown=$(jq -r --argjson machines "$MACHINES" '[.[].runner | select($machines[.] == null)][0] // empty' <<< "$parts")
+            unknown=$(jq -r --argjson machines "$MACHINES" '[.[].runner | select($machines[.] // "" | test("\\S") | not)][0] // empty' <<< "$parts")
             [[ -z "$unknown" ]] || stop "No machine is called $unknown. There are: $(jq -r 'keys | join(", ")' <<< "$MACHINES")"
           done
           number='(0|[1-9][0-9]*)'
