@@ -161,6 +161,29 @@ describe("what JSON would turn into something else", () => {
     vi.unstubAllGlobals();
   });
 
+  test("without a Blob in the world, nothing is one", async () => {
+    vi.stubGlobal("Blob", undefined);
+    const { store } = await open();
+    await store.set(new Point());
+    expect(store.value).toEqual({ x: 1 });
+    vi.unstubAllGlobals();
+  });
+
+  test("what was stored opens again, whatever `parse` makes of it", async () => {
+    class Preferences {
+      declare theme?: string;
+    }
+    const parse = (data: unknown) => Object.assign(new Preferences(), data);
+    const format = { version: 1, initial: Object.assign(new Preferences(), { theme: "dark" }), parse };
+    const { slot } = await open();
+    const store = await openStore(slot, format);
+    await store.set(Object.assign(new Preferences(), { theme: undefined }));
+    const again = await openStore(slot, format);
+    expect(again.value).toBeInstanceOf(Preferences);
+    await again.set(format.initial);
+    expect((await openStore(slot, format)).value.theme).toBe("dark");
+  });
+
   test.each<[string, unknown, unknown]>([
     ["an object with fields of a class", new Point(), { x: 1 }],
     ["a date", { at: new Date(0) }, { at: "1970-01-01T00:00:00.000Z" }],

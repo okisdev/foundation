@@ -89,7 +89,13 @@ export class Store<T> {
     this.#format = format;
     this.#value = freeze(found.value);
     this.#seen = found.seen;
-    this.#stored = found.current ? encode(format, found.value) : undefined;
+    if (found.current) {
+      try {
+        this.#stored = encode(format, found.value);
+      } catch {
+        // `parse` can make something of it that could not be saved like this. Then the next save writes in any case.
+      }
+    }
     this.setAside = found.setAside;
   }
 
@@ -183,7 +189,9 @@ function hidesContent(value: unknown): boolean {
   if (kind === null || Object.getPrototypeOf(kind) === null) return false;
   const isBuiltIn = Object.prototype.toString.call(value) !== "[object Object]";
   // The Blob of React Native looks like any other object.
-  return isBuiltIn || Object.keys(value).length === 0 || value instanceof Blob;
+  return (
+    isBuiltIn || Object.keys(value).length === 0 || (typeof Blob === "function" && value instanceof Blob)
+  );
 }
 
 /** JSON turns these into something else without a word. A field that is `undefined` it only leaves out. */
