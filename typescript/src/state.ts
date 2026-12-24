@@ -139,11 +139,11 @@ export class Store<T> {
     }
     if (now !== null && text === this.#stored) return;
     // What is kept here is what a restart would find, not the object of the caller.
-    const again = readBack(text, this.#format);
+    const again = freeze(readBack(text, this.#format));
     await this.#slot.write(text);
     this.#seen = text;
     this.#stored = text;
-    this.#value = freeze(again);
+    this.#value = again;
   }
 
   /**
@@ -167,11 +167,15 @@ function encode<T>(format: Format<T>, data: T): string {
   return JSON.stringify({ version: format.version, data }, refuseLoss, 2);
 }
 
-/** JSON turns these into something else without a word. */
-function refuseLoss(_key: string, value: unknown): unknown {
-  if (typeof value === "number" && !Number.isFinite(value)) {
-    throw new Failure("refused", `${value} cannot be stored`);
-  }
+/** JSON turns these into something else without a word. A field that is `undefined` it only leaves out. */
+function refuseLoss(this: Record<string, unknown>, key: string, value: unknown): unknown {
+  // Before its `toJSON` took part.
+  const own = this[key];
+  const lost =
+    (typeof value === "number" && !Number.isFinite(value)) ||
+    (value === null && own instanceof Date) ||
+    (Array.isArray(this) && ["undefined", "function", "symbol"].includes(typeof value));
+  if (lost) throw new Failure("refused", `${String(own)} cannot be stored`);
   if (value instanceof Map || value instanceof Set) {
     throw new Failure("refused", "a Map or a Set cannot be stored, only what is in it");
   }

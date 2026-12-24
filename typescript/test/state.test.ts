@@ -117,7 +117,8 @@ test("saves happen in the order they were asked for", async () => {
 test("what JSON would turn into something else is refused", async () => {
   const slot = slow();
   const store = await openStore<unknown>(slot, { version: 1, initial: null, parse: (data) => data });
-  for (const value of [Number.NaN, { deep: [Infinity] }, new Map([["a", 1]]), { list: new Set([1]) }]) {
+  const lost = [Number.NaN, { deep: [Infinity] }, [undefined], { at: new Date(Number.NaN) }];
+  for (const value of [...lost, new Map([["a", 1]]), { list: new Set([1]) }]) {
     await expect(store.set(value)).rejects.toMatchObject({ kind: "refused" });
   }
   expect(slot.text).toBeNull();
@@ -136,6 +137,9 @@ test("the way to a file goes through the folders that the system goes through", 
   await replace(path, "there");
   expect(readFileSync(path, "utf8")).toBe("there");
   expect(existsSync(join(folder, "state.json"))).toBe(false);
+  await expect(replace(`${folder}/missing/../state.json`, "lost")).rejects.toThrow("ENOENT");
+  await replace(`${folder}/new/folders/state.json`, "new");
+  expect(readFileSync(join(folder, "new/folders/state.json"), "utf8")).toBe("new");
   symlinkSync("short/../linked.json", join(folder, "link.json"));
   await replace(join(folder, "link.json"), "there too");
   expect(readFileSync(join(folder, "far/linked.json"), "utf8")).toBe("there too");

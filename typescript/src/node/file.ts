@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readFile, readlink, realpath, rename, rm } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 
 import { Failure } from "../failure.ts";
 import type { Slot } from "../state.ts";
@@ -75,11 +75,13 @@ async function behind(path: string): Promise<string> {
 
 /** `..` after a link starts at the folder it leads to, and only the system knows which one that is. */
 async function inRealFolder(path: string): Promise<string> {
-  const folder = await realpath(dirname(path)).catch((error: unknown) => {
-    if (hasCode(error, "ENOENT")) return resolve(dirname(path));
+  const folder = dirname(path);
+  const real = await realpath(folder).catch((error: unknown) => {
+    // What does not exist yet has a place in what does. Out of a folder that does not exist, no way leads anywhere.
+    if (hasCode(error, "ENOENT") && basename(folder) !== "..") return inRealFolder(folder);
     throw error;
   });
-  return join(folder, basename(path));
+  return join(real, basename(path));
 }
 
 function hasCode(error: unknown, code: string): boolean {
