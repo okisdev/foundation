@@ -73,7 +73,7 @@ jobs:
           jq() { command jq "$@" | tr -d '\r'; } # on Windows its lines end in \r\n
           stop() { echo "::error::$1" >&2; exit 1; }
           identity() { printf '%s\n' "$@" | git hash-object --stdin; }
-          jq -e 'all(.[]; type == "object" and all(.[]; type == "string")
+          jq -e 'type == "array" and all(.[]; type == "object" and all(.[]; type == "string")
             and (keys - ["cache", "lock", "paths", "run", "runner"] == [])
             and (.run // "" | test("\\S")) and (.runner // "" | test("\\S")))' <<< "$PARTS" > /dev/null ||
             stop "Not a list of parts, each with run and runner, and perhaps paths, cache, and lock: $PARTS"
@@ -87,7 +87,9 @@ jobs:
             # shellcheck disable=SC2086 # several paths are several arguments
             files=$(git ls-files --stage -- $paths)
             [[ -n "$files" ]] || stop "No file matches the paths of: $command"
-            tools=$(git ls-files --stage -- mise.toml mise.lock .mise.toml .tool-versions rust-toolchain.toml)
+            # Every file where mise looks for a version.
+            tools=$(git ls-files --stage -- 'mise*' '.mise*' '.config/mise*' ':(glob).*-version*' .nvmrc .yvmrc .sdkmanrc \
+              'rust-toolchain*' package.json global.json go.mod go.work Gemfile)
             # shellcheck disable=SC2086
             [[ -z "$lock" ]] || lock=$(git ls-files --stage -- $lock)
             proof="proven-$(identity "$part" "$machine" "$files" "$lock" "$tools")"

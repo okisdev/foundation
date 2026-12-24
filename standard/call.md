@@ -39,11 +39,11 @@ The caller states it wherever the peer decides how much to send. Reading stops a
 | `limit` | The largest answer, in bytes, for a peer that streams. |
 | `cancelAt` | When the caller goes away. |
 | `peer` | What the peer does on each attempt. The last step repeats. `after` delays it. `answer`, `unavailable`, and `refuse` hold its words, `refuseLength` and `unavailableLength` make a reason that long, `retryAfter` names a wait, `hang` never answers, and `stream` sends `chunks` pieces of `size` bytes, one `every` so often. |
-| `expect` | `answer` or `failure`, where `reason` is a part of the full reason. `took` is the least and the most time. `stopped` says that the peer's work ended with the call. |
+| `expect` | `answer` or `failure`, where `reason` is a part of the full reason and `peer` the name of the other side. `took` is the least and the most time. `stopped` says that the peer's work ended with the call. |
 
 `program` runs `sh -c <script> <mark>` as a child process, in real time. The script hands the mark on as `$0`, so that a runner can find the processes that are left.
 
 | Field | Meaning |
 | --- | --- |
 | `script` | What the program does. Left out, the program does not exist. |
-| `expect` | As above. `answer` is its standard output. `leavesNothing` says that no process with the mark is alive afterwards. |
+| `expect` | As above. `answer` is its standard output, which is read as text. `leavesNothing` says that no process with the mark is alive afterwards. |

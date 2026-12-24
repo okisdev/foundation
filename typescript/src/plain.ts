@@ -9,10 +9,11 @@ export function equal(one: unknown, other: unknown): boolean {
   );
 }
 
-function isPlain(value: unknown): value is object {
+/** A list, or an object without a class, also when it comes from another window. */
+export function isPlain(value: unknown): value is object {
   if (typeof value !== "object" || value === null) return false;
   const kind: unknown = Object.getPrototypeOf(value);
-  return Array.isArray(value) || kind === Object.prototype || kind === null;
+  return Array.isArray(value) || kind === null || Object.getPrototypeOf(kind) === null;
 }
 
 /** Makes plain data unchangeable, all the way down. That something is frozen says nothing about what is inside it. */

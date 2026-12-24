@@ -125,6 +125,15 @@ impl Report {
                 actual.reason
             ));
         }
+        if let (
+            Some(actual),
+            Some(Expected {
+                peer: Some(peer), ..
+            }),
+        ) = (actual, expected)
+        {
+            self.equal(name, "the peer", &actual.peer, peer);
+        }
     }
 
     fn finish(self) {
@@ -137,4 +146,5 @@ impl Report {
 struct Expected {
     kind: Kind,
     reason: Option<String>,
+    peer: Option<String>,
 }

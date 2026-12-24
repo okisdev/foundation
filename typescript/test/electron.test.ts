@@ -259,7 +259,11 @@ class Page extends EventEmitter {
   };
   isDestroyed = () => this.closed;
   isDevToolsOpened = () => this.inspected;
-  executeJavaScript = () => (this.hangs ? new Promise(() => {}) : Promise.resolve(0));
+  navigates = false;
+  executeJavaScript = () => {
+    if (this.navigates) return Promise.reject(new Error("Render frame was disposed"));
+    return this.hangs ? new Promise(() => {}) : Promise.resolve(0);
+  };
   forced = 0;
   forcefullyCrashRenderer = () => {
     if (this.closed) throw new TypeError("Object has been destroyed");
@@ -323,6 +327,45 @@ describe("the page of a window", () => {
     await vi.advanceTimersByTimeAsync(1500);
     expect([page.forced, page.loads, worker.status]).toEqual([0, 3, { state: "running", restarts: 0 }]);
     void worker.stop(0);
+  });
+
+  test("is not ended when its keeper rested while it went to another address", async () => {
+    const page = new Page();
+    const power = new EventEmitter();
+    const needs = [awake(power as PowerMonitor)];
+    const body = pageOf(page as unknown as WebContents, { load: page.load, every: 1000 });
+    const worker = work({ quiet: 3000, needs }, body);
+    await vi.advanceTimersByTimeAsync(500);
+    page.navigates = true;
+    await vi.advanceTimersByTimeAsync(1000);
+    power.emit("suspend");
+    page.navigates = false;
+    await vi.advanceTimersByTimeAsync(1500);
+    power.emit("resume");
+    await vi.advanceTimersByTimeAsync(1500);
+    expect([page.forced, page.loads, worker.status.state]).toEqual([0, 2, "running"]);
+    void worker.stop(0);
+  });
+
+  test("is ended when it hangs after an earlier question got lost", async () => {
+    const page = new Page();
+    const lost: (() => void)[] = [];
+    const answer = page.executeJavaScript;
+    const worker = keep(page);
+    page.executeJavaScript = () => new Promise((_, reject) => lost.push(() => reject(new Error("disposed"))));
+    await vi.advanceTimersByTimeAsync(2500);
+    page.executeJavaScript = answer;
+    page.hangs = true;
+    lost[0]!();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect([page.forced, page.loads]).toEqual([1, 2]);
+    void worker.stop(0);
+  });
+
+  test("is not asked without a pause", () => {
+    const page = new Page() as unknown as WebContents;
+    const load = () => Promise.resolve();
+    expect(() => pageOf(page, { load, every: Number.NaN })).toThrow("every");
   });
 
   test("is ended when it hangs before it is loaded", async () => {

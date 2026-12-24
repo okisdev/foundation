@@ -35,6 +35,12 @@ const versions = {
   "typescript/package.json": JSON.parse(text("typescript/package.json")).version,
   "CHANGELOG.md": text("CHANGELOG.md").match(/^## (\S+)$/m)?.[1],
   "README.md": text("README.md").match(/tag = "v([^"]+)"/)?.[1],
+  ...Object.fromEntries(
+    [...text("README.md").matchAll(/(\w+\.yml)@<commit> # v(\S+)/g)].map(([, name, version]) => [
+      `README.md, ${name}`,
+      version,
+    ]),
+  ),
   ...packageIn("README.md"),
   ...packageIn("typescript/examples/phone/package.json"),
   ...(process.env.TAG ? { "the tag": process.env.TAG.replace(/^v/, "") } : {}),

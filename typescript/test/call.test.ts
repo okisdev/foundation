@@ -124,8 +124,9 @@ cases<ProgramCase>(
         ? program("a-program-that-does-not-exist", [], { within, limit })
         : program("sh", ["-c", script, mark], { within, limit });
     const { value, error, took } = await outcome(running);
-    expect(value && new TextDecoder().decode(value.stdout)).toBe(expected.answer);
-    expectFailure(error, expected.failure);
+    const text = await outcome((async () => value?.text())());
+    expect(text.value).toBe(expected.answer);
+    expectFailure(error ?? text.error, expected.failure);
     expectTook(took, expected.took);
     if (expected.leavesNothing) await vi.waitFor(() => expectNothingLeft(mark), 5000);
   },

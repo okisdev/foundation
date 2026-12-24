@@ -207,6 +207,12 @@ test("a value that is frozen on the outside is frozen inside too", async () => {
   expect(() => store.value.list.push("b")).toThrow(TypeError);
 });
 
+test("a value of another window is frozen too", async () => {
+  const parse = () => runInNewContext('({ list: ["a"] })') as { list: string[] };
+  const store = await openStore(slow(), { version: 1, initial: parse(), parse });
+  expect([Object.isFrozen(store.value), Object.isFrozen(store.value.list)]).toEqual([true, true]);
+});
+
 test("the way to a file goes through the folders that the system goes through", async () => {
   mkdirSync(join(folder, "far/near"), { recursive: true });
   symlinkSync(join(folder, "far/near"), join(folder, "short"));

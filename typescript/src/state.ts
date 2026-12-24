@@ -1,6 +1,6 @@
 import { call } from "./call.ts";
 import { Failure, wordsOf } from "./failure.ts";
-import { equal, freeze } from "./plain.ts";
+import { equal, freeze, isPlain } from "./plain.ts";
 
 /** A place that holds one text and replaces it completely or not at all. */
 export interface Slot {
@@ -184,10 +184,7 @@ function kindOf(value: unknown): string {
 
 /** A Map, bytes, a Blob, a class with private fields: JSON sees only the open fields of an object, and these keep their content elsewhere. */
 function hidesContent(value: unknown): boolean {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const kind: unknown = Object.getPrototypeOf(value);
-  // Plain data, also when it comes from another window.
-  if (kind === null || Object.getPrototypeOf(kind) === null) return false;
+  if (isPlain(value) || typeof value !== "object" || value === null) return false;
   const isBuiltIn = Object.prototype.toString.call(value) !== "[object Object]";
   // The Blob of React Native looks like any other object.
   return (
