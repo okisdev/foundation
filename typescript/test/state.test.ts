@@ -118,10 +118,21 @@ test("what JSON would turn into something else is refused", async () => {
   const slot = slow();
   const store = await openStore<unknown>(slot, { version: 1, initial: null, parse: (data) => data });
   const lost = [Number.NaN, { deep: [Infinity] }, [undefined], { at: new Date(Number.NaN) }];
-  for (const value of [...lost, new Map([["a", 1]]), { list: new Set([1]) }]) {
+  const opaque = [new Map([["a", 1]]), { list: new Set([1]) }, new Uint8Array(2), new ArrayBuffer(2)];
+  for (const value of [...lost, ...opaque, new Blob(["a"])]) {
     await expect(store.set(value)).rejects.toMatchObject({ kind: "refused" });
   }
   expect(slot.text).toBeNull();
+});
+
+test("an object of a class is stored by its fields", async () => {
+  class Point {
+    x = 1;
+  }
+  const slot = slow();
+  const store = await openStore<unknown>(slot, { version: 1, initial: null, parse: (data) => data });
+  await store.set(new Point());
+  expect(store.value).toEqual({ x: 1 });
 });
 
 test("a value that is frozen on the outside is frozen inside too", async () => {

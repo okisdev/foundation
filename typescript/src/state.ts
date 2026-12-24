@@ -1,6 +1,6 @@
 import { call } from "./call.ts";
 import { Failure, wordsOf } from "./failure.ts";
-import { equal, freeze } from "./plain.ts";
+import { equal, freeze, isPlain } from "./plain.ts";
 
 /** A place that holds one text and replaces it completely or not at all. */
 export interface Slot {
@@ -167,6 +167,12 @@ function encode<T>(format: Format<T>, data: T): string {
   return JSON.stringify({ version: format.version, data }, refuseLoss, 2);
 }
 
+/** A `Map`, bytes, a `Blob`: what is in it does not show in its fields. */
+function isOpaque(value: unknown): boolean {
+  if (typeof value !== "object" || value === null || isPlain(value)) return false;
+  return ArrayBuffer.isView(value) || Object.keys(value).length === 0;
+}
+
 /** JSON turns these into something else without a word. A field that is `undefined` it only leaves out. */
 function refuseLoss(this: Record<string, unknown>, key: string, value: unknown): unknown {
   // Before its `toJSON` took part.
@@ -175,10 +181,7 @@ function refuseLoss(this: Record<string, unknown>, key: string, value: unknown):
     (typeof value === "number" && !Number.isFinite(value)) ||
     (value === null && own instanceof Date) ||
     (Array.isArray(this) && ["undefined", "function", "symbol"].includes(typeof value));
-  if (lost) throw new Failure("refused", `${String(own)} cannot be stored`);
-  if (value instanceof Map || value instanceof Set) {
-    throw new Failure("refused", "a Map or a Set cannot be stored, only what is in it");
-  }
+  if (lost || isOpaque(value)) throw new Failure("refused", `${String(own)} cannot be stored`);
   return value;
 }
 
