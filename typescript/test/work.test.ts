@@ -189,6 +189,9 @@ test("a listener that throws ends neither the supervision nor the program, and i
   worker.subscribe(() => {
     throw mistake;
   });
+  worker.subscribe(async () => {
+    throw mistake;
+  });
   await vi.advanceTimersByTimeAsync(1000);
   expect(worker.status).toEqual({ state: "failed", restarts: 1, reason: "no route" });
   expect(new Set(reported.mock.calls.flat())).toEqual(new Set([mistake]));
@@ -205,6 +208,18 @@ test("a run that went silent is told through its signal", async () => {
   expect(worker.status).toMatchObject({ state: "running", restarts: 1 });
   expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
   void worker.stop(0);
+});
+
+test("an item that is in the queue was sent, however late that is noticed", async () => {
+  vi.useRealTimers();
+  const queue = new Queue<number>("jobs", 1);
+  await queue.send(1, 0);
+  const second = queue.send(2, 5);
+  const busy = performance.now() + 20;
+  while (performance.now() < busy);
+  expect(await queue.take(new AbortController().signal)).toBe(1);
+  await second;
+  expect(await queue.take(new AbortController().signal)).toBe(2);
 });
 
 interface QueueCase {

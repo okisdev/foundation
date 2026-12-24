@@ -1,6 +1,6 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 import { backoff } from "./backoff.ts";
-import { call, checkCount, checkTime, sleep } from "./call.ts";
+import { type Attempt, call, checkCount, checkTime, sleep } from "./call.ts";
 import { Failure, wordsOf } from "./failure.ts";
 import { missingOf, type Need, watch } from "./need.ts";
 
@@ -105,13 +105,9 @@ export class Worker implements AsyncDisposable {
     this.#status = status;
     // Each on its own, so that a listener that throws ends neither the supervision nor the program.
     for (const listener of this.#listeners) {
-      queueMicrotask(() => {
-        try {
-          listener(status);
-        } catch (error) {
-          console.error(error);
-        }
-      });
+      void Promise.resolve()
+        .then(() => listener(status))
+        .catch((error: unknown) => console.error(error));
     }
   }
 
@@ -250,7 +246,14 @@ export class Queue<T> {
 
   /** Adds an item, and waits at most this long, in milliseconds, for room. */
   async send(item: T, within: number): Promise<void> {
-    await call(this.#name, { within }, ({ signal }) => this.#place(item, signal)).catch((error: unknown) => {
+    let placed = false;
+    const place = async ({ signal }: Attempt) => {
+      await this.#place(item, signal);
+      placed = true;
+    };
+    await call(this.#name, { within }, place).catch((error: unknown) => {
+      // It is in the queue, however late the call noticed.
+      if (placed) return;
       const { kind, reason, peer, attempts } = Failure.from(error);
       const why = kind === "timeout" ? `it stayed full, ${reason}` : reason;
       throw new Failure(kind, why, { peer, attempts, cause: error });
