@@ -1,0 +1,21 @@
+{
+  "match": [
+    { "id": "same-thing", "rule": "identity.1", "says": "the same unique part and the same parts are the same thing", "remembered": { "parts": { "port": "1", "model": "key" }, "unique": "A1" }, "seen": { "parts": { "port": "1", "model": "key" }, "unique": "A1" }, "expect": "same" },
+    { "id": "twin", "rule": "identity.1", "says": "a twin with another serial number is a different thing", "remembered": { "parts": { "port": "1", "model": "key" }, "unique": "A1" }, "seen": { "parts": { "port": "1", "model": "key" }, "unique": "B2" }, "expect": "different" },
+    { "id": "moved", "rule": "identity.1", "says": "a part that differs makes it different", "remembered": { "parts": { "port": "1", "model": "key" }, "unique": "A1" }, "seen": { "parts": { "port": "2", "model": "key" }, "unique": "A1" }, "expect": "different" },
+    { "id": "part-missing", "rule": "identity.1", "says": "a part that is missing makes it different", "remembered": { "parts": { "port": "1", "model": "key" }, "unique": "A1" }, "seen": { "parts": { "port": "1" }, "unique": "A1" }, "expect": "different" },
+    { "id": "no-serial", "rule": "identity.1", "says": "without a unique part nobody can be sure", "remembered": { "parts": { "port": "1", "model": "key" } }, "seen": { "parts": { "port": "1", "model": "key" } }, "expect": "unsure" },
+    { "id": "serial-appears", "rule": "identity.1", "says": "a unique part on one side only is not a match", "remembered": { "parts": { "port": "1", "model": "key" } }, "seen": { "parts": { "port": "1", "model": "key" }, "unique": "A1" }, "expect": "unsure" },
+    { "id": "empty-serial", "rule": "identity.1", "says": "two empty serial numbers are not the same one", "remembered": { "parts": { "port": "1", "model": "key" }, "unique": "" }, "seen": { "parts": { "port": "1", "model": "key" }, "unique": "" }, "expect": "unsure" }
+  ],
+  "caller": [
+    { "id": "owner", "rule": "identity.2", "says": "the owner is admitted", "owner": 501, "caller": 501, "expect": "admitted" },
+    { "id": "someone-else", "rule": "identity.2", "says": "another user is refused", "owner": 501, "caller": 502, "expect": "refused" },
+    { "id": "administrator", "rule": "identity.2", "says": "an administrator is not the owner", "owner": 501, "caller": 0, "expect": "refused" }
+  ],
+  "program": [
+    { "id": "secret-kept", "rule": "identity.3", "says": "a variable nobody passed on is not seen", "parent": { "FOUNDATION_TOKEN": "secret" }, "grants": [], "prints": "FOUNDATION_TOKEN", "expect": { "sees": false } },
+    { "id": "granted", "rule": "identity.3", "says": "a variable passed on by name is seen", "parent": { "FOUNDATION_TOKEN": "secret" }, "grants": ["FOUNDATION_TOKEN"], "prints": "FOUNDATION_TOKEN", "expect": { "sees": true } },
+    { "id": "basics", "rule": "identity.3", "says": "what every program needs is always there", "parent": { "LANG": "C.foundation" }, "grants": [], "prints": "LANG", "expect": { "sees": true } }
+  ]
+}

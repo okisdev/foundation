@@ -1,0 +1,28 @@
+{
+  "view": [
+    { "id": "turned-off", "rule": "view.1", "says": "something turned off is off, not loading", "start": { "state": "loading", "until": 5000 }, "events": [{ "off": "Turned off in settings" }], "expect": { "state": "off", "reason": "Turned off in settings" } },
+    { "id": "off-stays-off", "rule": "view.1", "says": "time does not turn off into a failure", "start": { "state": "off", "reason": "Turned off in settings" }, "events": [{ "at": 999999 }], "expect": { "state": "off", "reason": "Turned off in settings" } },
+    { "id": "turned-on", "rule": "view.1", "says": "something turned on again is loading", "start": { "state": "off", "reason": "Turned off in settings" }, "events": [{ "on": 5000 }], "expect": { "state": "loading", "until": 5000 } },
+    { "id": "asked-while-off", "rule": "view.1", "says": "asking for something that is off does not make it load", "start": { "state": "off", "reason": "Turned off in settings" }, "events": [{ "load": 5000 }], "expect": { "state": "off", "reason": "Turned off in settings" } },
+    { "id": "arrives", "rule": "view.1", "says": "a value that arrives is ready", "start": { "state": "loading", "until": 5000 }, "events": [{ "value": 1 }], "expect": { "state": "ready", "value": 1 } },
+    { "id": "still-loading", "rule": "view.2", "says": "before its end loading goes on", "start": { "state": "loading", "until": 5000 }, "events": [{ "at": 4999 }], "expect": { "state": "loading", "until": 5000 } },
+    { "id": "loading-ends", "rule": "view.2", "says": "loading that takes too long is a failure", "start": { "state": "loading", "until": 5000 }, "events": [{ "at": 5000 }], "reasonIncludes": "no answer", "expect": { "state": "failed" } },
+    { "id": "asked-twice", "rule": "view.2", "says": "asking again does not move the end", "start": { "state": "loading", "until": 5000 }, "events": [{ "load": 9000 }], "expect": { "state": "loading", "until": 5000 } },
+    { "id": "late-value", "rule": "view.2", "says": "a value that arrives late is still welcome", "start": { "state": "loading", "until": 5000 }, "events": [{ "at": 6000 }, { "value": 1 }], "expect": { "state": "ready", "value": 1 } },
+    { "id": "try-again", "rule": "view.2", "says": "trying again after a failure loads with a new end", "start": { "state": "failed", "reason": "no route" }, "events": [{ "load": 9000 }], "expect": { "state": "loading", "until": 9000 } },
+    { "id": "first-fails", "rule": "view.3", "says": "a first load that fails has nothing to show", "start": { "state": "loading", "until": 5000 }, "events": [{ "failure": "no route" }], "expect": { "state": "failed", "reason": "no route" } },
+    { "id": "refresh-fails", "rule": "view.3", "says": "a refresh that fails keeps the last value and says why", "start": { "state": "ready", "value": 1 }, "events": [{ "load": 5000 }, { "failure": "no route" }], "expect": { "state": "stale", "value": 1, "reason": "no route" } },
+    { "id": "refresh-running", "rule": "view.3", "says": "a refresh on its way changes nothing", "start": { "state": "ready", "value": 1 }, "events": [{ "load": 5000 }], "expect": { "state": "ready", "value": 1 } },
+    { "id": "stale-refreshed", "rule": "view.3", "says": "a newer value replaces a stale one", "start": { "state": "stale", "value": 1, "reason": "no route" }, "events": [{ "value": 2 }], "expect": { "state": "ready", "value": 2 } },
+    { "id": "answer-after-off", "rule": "view.3", "says": "an answer that arrives after it was turned off is dropped", "start": { "state": "loading", "until": 5000 }, "events": [{ "off": "Turned off in settings" }, { "value": 1 }], "expect": { "state": "off", "reason": "Turned off in settings" } }
+  ],
+  "latest": [
+    { "id": "first-look", "rule": "view.4", "says": "someone who has seen nothing gets the value at once", "sets": [], "seen": "nothing", "at": 0, "within": 1000, "expect": { "value": "a", "another": true, "took": [0, 0] } },
+    { "id": "waits-for-change", "rule": "view.4", "says": "someone who is up to date gets the next value when it is there", "sets": [{ "at": 300, "value": "b" }], "seen": "a", "at": 0, "within": 1000, "expect": { "value": "b", "another": true, "took": [300, 300] } },
+    { "id": "changed-before", "rule": "view.4", "says": "a change that came before the question is not missed", "sets": [{ "at": 100, "value": "b" }], "seen": "a", "at": 200, "within": 1000, "expect": { "value": "b", "another": true, "took": [0, 0] } },
+    { "id": "no-backlog", "rule": "view.4", "says": "of several changes only the newest value arrives", "sets": [{ "at": 100, "value": "b" }, { "at": 110, "value": "c" }], "seen": "a", "at": 200, "within": 1000, "expect": { "value": "c", "another": true, "took": [0, 0] } },
+    { "id": "nothing-new", "rule": "view.4", "says": "when nothing changes, the answer after the wait is the value that was seen", "sets": [], "seen": "a", "at": 0, "within": 1000, "expect": { "value": "a", "another": false, "took": [1000, 1000] } },
+    { "id": "same-value", "rule": "view.4", "says": "a value that is set again without a change is no news", "sets": [{ "at": 300, "value": "a" }], "seen": "a", "at": 0, "within": 1000, "expect": { "value": "a", "another": false, "took": [1000, 1000] } },
+    { "id": "program-restarted", "rule": "view.4", "says": "a number of an earlier start of the program does not count as seen", "sets": [], "seen": "earlier start", "at": 0, "within": 1000, "expect": { "value": "a", "another": true, "took": [0, 0] } }
+  ]
+}
