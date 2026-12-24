@@ -1,0 +1,20 @@
+# Copy this file into an app that uses the crate. Each entry is a way around a boundary, and names the way through it.
+allow-unwrap-in-tests = true
+disallowed-methods = [
+    { path = "std::net::TcpStream::connect", reason = "connect inside a call: `attempt.tcp(address)`" },
+    { path = "std::os::unix::net::UnixStream::connect", reason = "connect inside a call: `attempt.unix(path)`" },
+    { path = "tokio::net::TcpStream::connect", allow-invalid = true, reason = "connect inside a call: `attempt.tcp(address)`" },
+    { path = "tokio::net::UnixStream::connect", allow-invalid = true, reason = "connect inside a call: `attempt.unix(path)`" },
+    { path = "tokio::net::UnixListener::accept", allow-invalid = true, reason = "check who is calling: `identity::accept(&listener, owner)`" },
+    { path = "tokio::net::UnixListener::poll_accept", allow-invalid = true, reason = "check who is calling: `identity::accept(&listener, owner)`" },
+    { path = "std::os::unix::net::UnixListener::accept", reason = "check who is calling: `identity::accept(&listener, owner)`" },
+    { path = "std::os::unix::net::UnixListener::incoming", reason = "check who is calling: `identity::accept(&listener, owner)`" },
+    { path = "tokio::io::AsyncReadExt::read_to_end", allow-invalid = true, reason = "the peer decides how much it sends: `call::read(reader, limit)`" },
+    { path = "tokio::io::AsyncReadExt::read_to_string", allow-invalid = true, reason = "the peer decides how much it sends: `call::read(reader, limit)`" },
+    { path = "std::process::Command::new", reason = "use `Program::new`, which has a deadline and passes no secrets on" },
+    { path = "tokio::process::Command::new", allow-invalid = true, reason = "use `Program::new`, which has a deadline and passes no secrets on" },
+    { path = "std::fs::write", reason = "a crash can leave half a file: use `Store`, or `state::replace` for other formats" },
+    { path = "tokio::fs::write", allow-invalid = true, reason = "a crash can leave half a file: use `Store`, or `state::replace` for other formats" },
+    { path = "tokio::spawn", allow-invalid = true, reason = "nobody notices when it dies: use `Work`" },
+    { path = "tokio::sync::mpsc::unbounded_channel", allow-invalid = true, reason = "it grows without end: use `work::queue`" },
+]

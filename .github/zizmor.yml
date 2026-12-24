@@ -1,0 +1,6 @@
+rules:
+  adhoc-packages:
+    ignore:
+      - release.yml # one exact version, without its scripts
+  self-repository:
+    disable: true # actionlint does not know `$/` yet, and compares the inputs of a call only with `./`

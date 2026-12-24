@@ -1,0 +1,22 @@
+{
+  "name": "folders-phone",
+  "version": "0.0.0",
+  "private": true,
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start",
+    "types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@okisdev/foundation": "https://github.com/okisdev/foundation/releases/download/v0.0.1/okisdev-foundation-0.0.1.tgz",
+    "expo": "~58.1.5",
+    "expo-network": "~58.0.6",
+    "expo-sqlite": "~58.0.20",
+    "react": "19.3.0",
+    "react-native": "0.88.2"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.4",
+    "typescript": "~6.0.3"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "expo": {
+    "name": "Folders",
+    "slug": "folders-phone",
+    "platforms": ["ios", "android"],
+    "plugins": ["expo-sqlite"]
+  }
+}

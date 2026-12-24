@@ -1,0 +1,245 @@
+# Called by the workflow of an app. standard/ci.md has the rules it follows, and README.md an example.
+name: check
+
+on:
+  workflow_call:
+    inputs:
+      minutes:
+        description: The longest one part may take. The whole check is over after twice that, plus the wait for machines.
+        type: number
+        required: true
+      first:
+        description: The parts that run side by side, as a JSON list.
+        type: string
+        required: true
+      then:
+        description: The parts that start when all of `first` passed, for machines that are expensive or hard to get.
+        type: string
+        default: "[]"
+      fresh:
+        description: Runs everything, also what is proven already.
+        type: boolean
+        default: false
+      machines:
+        description: The label behind each name that `runner` can have, as a JSON object. Name your own machines here, for private repositories only.
+        type: string
+        default: '{ "linux": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm", "macos": "macos-15", "windows": "windows-2025" }'
+
+permissions: {}
+
+concurrency:
+  group: check-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  FRESH: ${{ inputs.fresh }}
+  MACHINES: ${{ inputs.machines }}
+  MAIN: ${{ github.event.repository.default_branch }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  first:
+    name: ${{ matrix.part.run }} (${{ matrix.part.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.first) }}
+    # A name that nobody knows gets a machine too, so that the script below can say so.
+    runs-on: ${{ fromJSON(inputs.machines)[matrix.part.runner] || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ inputs.minutes }}
+    permissions: &read
+      actions: read # looks up what is proven, and which caches exist
+      contents: read
+    env:
+      PARTS: "[${{ toJSON(matrix.part) }}]"
+    steps: &steps
+      # The parent commit comes along, so that a command can compare with `HEAD^`, the state before the change.
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - &decide
+        id: decide
+        name: What is not proven yet
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jq() { command jq "$@" | tr -d '\r'; } # on Windows its lines end in \r\n
+          stop() { echo "::error::$1" >&2; exit 1; }
+          identity() { printf '%s\n' "$@" | git hash-object --stdin; }
+          jq -e 'all(.[]; type == "object" and all(.[]; type == "string")
+            and (keys - ["cache", "lock", "paths", "run", "runner"] == [])
+            and (.run // "" | test("\\S")) and (.runner // "" | test("\\S")))' <<< "$PARTS" > /dev/null ||
+            stop "Not a list of parts, each with run and runner, and perhaps paths, cache, and lock: $PARTS"
+          unknown=$(jq -r --argjson machines "$MACHINES" '[.[].runner | select($machines[.] // "" | test("\\S") | not)][0] // empty' <<< "$PARTS")
+          [[ -z "$unknown" ]] || stop "No machine is called $unknown. There are: $(jq -r 'keys | join(", ")' <<< "$MACHINES")"
+          set -f
+          left='[]'
+          while IFS= read -r part; do
+            command='' machine='' paths='' folders='' lock=''
+            eval "$(jq -r --argjson machines "$MACHINES" '@sh "command=\(.run) machine=\($machines[.runner]) paths=\(.paths // "") folders=\(.cache // "") lock=\(.lock // "")"' <<< "$part")"
+            # shellcheck disable=SC2086 # several paths are several arguments
+            files=$(git ls-files --stage -- $paths)
+            [[ -n "$files" ]] || stop "No file matches the paths of: $command"
+            tools=$(git ls-files --stage -- mise.toml mise.lock .mise.toml .tool-versions rust-toolchain.toml)
+            # shellcheck disable=SC2086
+            [[ -z "$lock" ]] || lock=$(git ls-files --stage -- $lock)
+            proof="proven-$(identity "$part" "$machine" "$files" "$lock" "$tools")"
+            reason=
+            if [[ -n "$folders" ]]; then
+              [[ -n "$lock" ]] || stop "A cache needs lock, the files that decide what is in it: $command"
+              prefix="part-$(identity "$machine" "$command" "$folders")-"
+              cache="$prefix$(identity "$lock" "$tools")"
+              if [[ "$GITHUB_REF" == "refs/heads/$MAIN" ]]; then
+                found=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/caches" -f key="$cache" -f ref="$GITHUB_REF" \
+                  --jq "any(.actions_caches[]; .key == \"$cache\")") || found=
+                [[ "$found" == true ]] || reason="the cache that pull requests start from is missing"
+              fi
+            fi
+            [[ "$FRESH" != true ]] || reason="everything was asked for"
+            run=
+            if [[ -z "$reason" ]]; then
+              run=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name="$proof" --jq '
+                [.artifacts[] | select(.expired == false) | .workflow_run
+                  | select(.head_repository_id == .repository_id) | .id][0] // empty') || run=
+            fi
+            if [[ "$run" =~ ^[0-9]+$ ]]; then
+              echo "Proven in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run: $command"
+            else
+              echo "To run, because ${reason:-nothing has proven it for these files}: $command"
+              left=$(jq -c --argjson part "$part" '. + [$part]' <<< "$left")
+            fi
+          done < <(jq -cS '.[]' <<< "$PARTS")
+          jq . <<< "$PARTS" > "$RUNNER_TEMP/proof.json"
+          {
+            echo "left=$left"
+            # The main branch prepares its machine in any case, because it writes the cache of the tools.
+            if [[ "$left" != '[]' || "$GITHUB_REF" == "refs/heads/$MAIN" ]]; then echo "prepare=true"; fi
+            echo "proof=$proof"
+            echo "cache=${cache:-}"
+            echo "prefix=${prefix:-}"
+            printf 'folders<<END\n%s\nEND\n' "$(tr ' ' '\n' <<< "$folders")"
+          } >> "$GITHUB_OUTPUT"
+      - id: tools
+        name: The tools the repository asks for
+        if: steps.decide.outputs.prepare == 'true'
+        env:
+          GITHUB_TOKEN: ${{ !github.event.pull_request.head.repo.fork && github.token || '' }}
+        run: |
+          if ! command -v mise; then
+            echo "missing=true" >> "$GITHUB_OUTPUT"
+            exit
+          fi
+          mise trust --all
+          mise install
+          mise env --paths | sed '1!G;h;$!d' >> "$GITHUB_PATH" # the last line comes first in the PATH
+          mise env --json | jq -r 'del(.PATH) | to_entries[] | "\(.key)=\(.value)"' >> "$GITHUB_ENV"
+      - if: steps.tools.outputs.missing == 'true'
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          cache_save: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+          github_token: ${{ !github.event.pull_request.head.repo.fork && github.token || '' }}
+      - id: cache
+        if: steps.decide.outputs.left != '[]' && steps.decide.outputs.cache != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.decide.outputs.folders }}
+          key: ${{ steps.decide.outputs.cache }}
+          restore-keys: ${{ steps.decide.outputs.prefix }}
+      - name: The command
+        if: steps.decide.outputs.left != '[]'
+        env:
+          RUN: ${{ matrix.part.run }}
+        run: bash -euo pipefail -c "$RUN"
+      - if: >-
+          steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.decide.outputs.folders }}
+          key: ${{ steps.decide.outputs.cache }}
+      - name: Remember that it is proven
+        if: steps.decide.outputs.left != '[]'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.decide.outputs.proof }}
+          path: ${{ runner.temp }}/proof.json
+          retention-days: 7
+          overwrite: true
+
+  # Runs beside `first`, so that no expensive machine starts only to find out that there is nothing to do.
+  left:
+    name: what is left for then
+    if: inputs.then != '[]'
+    runs-on: ${{ fromJSON(inputs.machines)[fromJSON(inputs.first)[0].runner] || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    permissions: *read
+    env:
+      PARTS: ${{ inputs.then }}
+    outputs:
+      parts: ${{ steps.decide.outputs.left }}
+    steps:
+      - *checkout
+      - *decide
+
+  then:
+    name: ${{ matrix.part.run }} (${{ matrix.part.runner }})
+    needs: [first, left]
+    if: needs.left.outputs.parts != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.left.outputs.parts) }}
+    runs-on: ${{ fromJSON(inputs.machines)[matrix.part.runner] || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ inputs.minutes }}
+    permissions: *read
+    env:
+      PARTS: "[${{ toJSON(matrix.part) }}]"
+    steps: *steps
+
+  # The one check to require before a merge. A part that was skipped counts as passed there, and here it does not.
+  result:
+    name: result
+    if: always()
+    needs: [first, left, then]
+    runs-on: ${{ fromJSON(inputs.machines)[fromJSON(inputs.first)[0].runner] || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    permissions:
+      actions: read # reads how long each part took
+    env:
+      NEEDS: ${{ toJSON(needs) }}
+      THEN: ${{ inputs.then }}
+    steps:
+      - id: times
+        name: Where the time went
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100"
+          gh api --paginate --jq '.jobs[]' "$jobs" | jq -rs '
+            def seconds(from; to): (to | fromdate) - (from | fromdate);
+            "| Part | Seconds | Its command | Waited for a machine |", "| --- | ---: | ---: | ---: |",
+            ([.[] | select(.completed_at and .started_at) | . as $job
+              | (.steps[] | select(.name == "The command")) as $command
+              | {name, total: seconds(.started_at; .completed_at), waited: seconds(.created_at; .started_at),
+                 command: (if $command.conclusion == "skipped" then (if .conclusion == "success" then "proven before" else "not reached" end)
+                   else seconds($command.started_at; $command.completed_at // $job.completed_at) end)}]
+              | sort_by(-.total)[] | "| \(.name) | \(.total) | \(.command) | \(.waited) |")
+          ' >> "$GITHUB_STEP_SUMMARY"
+      - id: verdict
+        name: Did everything pass
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e --argjson wanted "$THEN" '
+            .first.result == "success" and
+            ($wanted == [] or (.left.result == "success" and (.left.outputs.parts == "[]" or .then.result == "success")))
+          ' <<< "$NEEDS" > /dev/null || { echo "::error::Not every part ran and passed."; exit 1; }

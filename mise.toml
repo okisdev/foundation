@@ -1,0 +1,8 @@
+[tools]
+rust = { version = "1.99.1", components = "clippy,rustfmt" }
+node = "24"
+pnpm = "12"
+actionlint = "1.7.12"
+shellcheck = "0.11.0"
+yq = "4"
+zizmor = "1.33.1"

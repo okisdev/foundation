@@ -1,0 +1,297 @@
+# Called by the workflow that a version tag starts. standard/ci.md has the rules it follows, and README.md an example.
+name: release
+
+on:
+  workflow_call:
+    inputs:
+      minutes:
+        description: The longest one part may take, the wait for a registry included.
+        type: number
+        required: true
+      build:
+        description: The parts that build the release, as a JSON list. Each gets VERSION and leaves its files in dist/.
+        type: string
+        required: true
+      verify:
+        description: The parts that use the release on an empty machine, as a JSON list. Each gets VERSION, and starts in a folder with the published files.
+        type: string
+        required: true
+      npm:
+        description: Publishes every .tgz to npm as well, by trusted publishing.
+        type: boolean
+        default: false
+      machines:
+        description: The label behind each name that `runner` can have, as a JSON object. Name your own machines here, for private repositories only.
+        type: string
+        default: '{ "linux": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm", "macos": "macos-15", "windows": "windows-2025" }'
+    outputs:
+      version:
+        description: The version that was released.
+        value: ${{ jobs.build.outputs.version }}
+      sums:
+        description: The SHA-256 and the name of every released file, one per line.
+        value: ${{ jobs.publish.outputs.sums }}
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GH_REPO: ${{ github.repository }}
+  MAIN: ${{ github.event.repository.default_branch }}
+  TAG: ${{ github.ref_name }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: ${{ matrix.part.run }} (${{ matrix.part.runner }})
+    strategy:
+      matrix:
+        part: ${{ fromJSON(inputs.build) }}
+    runs-on: ${{ fromJSON(inputs.machines)[matrix.part.runner] || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ inputs.minutes }}
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.version.outputs.commit }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        name: May this tag be released
+        env:
+          BUILD: ${{ inputs.build }}
+          GH_TOKEN: ${{ github.token }}
+          MACHINES: ${{ inputs.machines }}
+          VERIFY: ${{ inputs.verify }}
+        run: |
+          stop() { echo "::error::$1" >&2; exit 1; }
+          for parts in "$BUILD" "$VERIFY"; do
+            jq -e 'type == "array" and length > 0 and all(.[]; type == "object" and (keys == ["run", "runner"])
+              and all(.[]; type == "string" and test("\\S")))' <<< "$parts" > /dev/null || stop "Not a list of parts, each with run and runner: $parts"
+            unknown=$(jq -r --argjson machines "$MACHINES" '[.[].runner | select($machines[.] // "" | test("\\S") | not)][0] // empty' <<< "$parts")
+            [[ -z "$unknown" ]] || stop "No machine is called $unknown. There are: $(jq -r 'keys | join(", ")' <<< "$MACHINES")"
+          done
+          number='(0|[1-9][0-9]*)'
+          [[ "$TAG" =~ ^v$number\.$number\.$number(-[a-z]+\.$number)?$ ]] || stop "$TAG is not a version, such as v1.2.3 or v1.2.3-beta.4"
+          commit=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)
+          standing=$(gh api "repos/$GH_REPO/compare/$MAIN...$commit" --jq .status)
+          [[ "$standing" == identical || "$standing" == behind ]] || stop "$TAG is not on $MAIN"
+          printf 'commit=%s\nversion=%s\n' "$commit" "${TAG#v}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ steps.version.outputs.commit }}
+      # A release starts from nothing, so no cache can put something into it.
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          cache: false
+      - name: The command
+        env:
+          RUN: ${{ matrix.part.run }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bash -euo pipefail -c "$RUN"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ strategy.job-index }}
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  # Holds the right to publish, and runs nothing from the repository.
+  publish:
+    name: publish
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write # creates the release
+      id-token: write # tells npm which workflow this is
+    env:
+      COMMIT: ${{ needs.build.outputs.commit }}
+      NPM: ${{ inputs.npm }}
+      VERSION: ${{ needs.build.outputs.version }}
+    outputs:
+      packages: ${{ steps.publish.outputs.packages }}
+      sums: ${{ steps.publish.outputs.sums }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: parts
+      - &npm
+        name: An npm that can move tags by trusted publishing
+        if: inputs.npm
+        run: |
+          npm install --prefix "$RUNNER_TEMP/npm" --ignore-scripts --no-audit --no-fund npm@11.21.3
+          echo "$RUNNER_TEMP/npm/node_modules/.bin" >> "$GITHUB_PATH"
+      - id: publish
+        name: Publish what was built
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stop() { echo "::error::$1" >&2; exit 1; }
+          mkdir dist
+          while IFS= read -r file; do
+            name=$(basename "$file")
+            [[ "$name" =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]] || stop "GitHub would rename the file: $name"
+            [[ ! -e "dist/$name" ]] || stop "Two parts built a file called $name"
+            mv "$file" "dist/$name"
+          done < <(find parts -type f | sort)
+          cd dist
+          sums=$(shasum -a 256 -- *)
+
+          # Everything that can say no is asked before the first file goes out.
+          [[ "$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)" == "$COMMIT" ]] || stop "$TAG was moved after the build"
+          published() {
+            local answer
+            answer=$(npm view "$1" dist.integrity --json --prefer-online) ||
+              [[ "$(jq -r '.error.code' <<< "$answer")" == E404 ]] || stop "npm does not say whether $1 exists"
+            jq -r 'strings' <<< "$answer"
+          }
+          packages=
+          if [[ "$NPM" == true ]]; then
+            for file in *.tgz; do
+              [[ -e "$file" ]] || stop "No part built a package for npm"
+              manifest=$(tar -xOf "$file" package/package.json)
+              package=$(jq -r '"\(.name)@\(.version)"' <<< "$manifest")
+              [[ "$package" == *"@$VERSION" ]] || stop "$file holds $package, and the tag says $VERSION"
+              [[ $'\n'"$packages" != *$'\n'"$package "* ]] || stop "Two files hold $package"
+              jq -e '.tag == null' <<< "$manifest" > /dev/null || stop "$file names its own tag, and npm would take that one"
+              there=$(published "$package")
+              bytes="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
+              [[ -z "$there" || "$there" == "$bytes" ]] || stop "npm has other bytes as $package. Run only the failed jobs again, or release a new version"
+              packages+="$package $file $bytes ${there:+there}"$'\n'
+            done
+          fi
+          if release=$(gh release view "$TAG" --json assets,isDraft 2> ../why); then
+            assets=$(jq -r '.assets[] | "\(.digest | ltrimstr("sha256:"))  \(.name)"' <<< "$release")
+          else
+            grep -q 'release not found' ../why || stop "GitHub does not say whether the release exists"
+            release=
+            assets=
+          fi
+          missing=()
+          while read -r sum name; do
+            there=$(awk -v name="$name" '$2 == name { print $1 }' <<< "$assets")
+            [[ -z "$there" || "$there" == "$sum" ]] || stop "The release has other bytes as $name. Run only the failed jobs again, or release a new version"
+            [[ -n "$there" ]] || missing+=("$name")
+          done <<< "$sums"
+
+          while read -r package file bytes there; do
+            [[ -n "$package" && -z "$there" ]] || continue
+            npm publish "./$file" --ignore-scripts --tag staged ||
+              [[ "$(published "$package")" == "$bytes" ]] || stop "npm did not take $package"
+          done <<< "$packages"
+          if [[ -z "$release" ]]; then
+            gh api "repos/$GH_REPO/contents/CHANGELOG.md?ref=$TAG" -H 'Accept: application/vnd.github.raw+json' 2> /dev/null |
+              awk -v version="$VERSION" '/^## /{ on = index($0 " ", " " version " ") || index($0, "[" version "]"); next } on' > ../notes.md || true
+            if grep -q . ../notes.md; then notes=(--notes-file ../notes.md); else notes=(--generate-notes); fi
+            gh release create "$TAG" "${missing[@]}" --title "$TAG" --verify-tag --prerelease "${notes[@]}"
+          else
+            [[ ${#missing[@]} == 0 ]] || gh release upload "$TAG" "${missing[@]}"
+            [[ "$(jq .isDraft <<< "$release")" == false ]] || gh release edit "$TAG" --draft=false --prerelease
+          fi
+          printf 'packages<<END\n%s\nEND\nsums<<END\n%s\nEND\n' "$packages" "$sums" >> "$GITHUB_OUTPUT"
+
+  # Nobody gets the new version by default until it was fetched and used from where people will get it.
+  verify:
+    name: ${{ matrix.part.run }} (${{ matrix.part.runner }})
+    needs: [build, publish]
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.verify) }}
+    runs-on: ${{ fromJSON(inputs.machines)[matrix.part.runner] || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ inputs.minutes }}
+    permissions:
+      contents: read
+    env:
+      MINUTES: ${{ inputs.minutes }}
+      PACKAGES: ${{ needs.publish.outputs.packages }}
+      SUMS: ${{ needs.publish.outputs.sums }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - id: fetch
+        name: Fetch it like everyone else
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stop() { echo "::error::$1" >&2; exit 1; }
+          sum() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1; }
+          # A registry needs a while before everyone sees a new version. Three quarters of the time may go into that.
+          patiently() {
+            local what=$1
+            shift
+            until "$@"; do
+              (( SECONDS < MINUTES * 45 )) || stop "People still cannot get $what"
+              sleep 10
+            done
+          }
+          same() { [[ "$(sum "$1")" == "$(awk -v name="$2" '$2 == name { print $1 }' <<< "$SUMS")" ]] || stop "What people download as $2 is not what was built"; }
+          mkdir dist
+          patiently "the release" gh release download "$TAG" --dir dist --clobber
+          while read -r _ name; do
+            [[ -e "dist/$name" ]] || stop "The release has no $name"
+            same "dist/$name" "$name"
+          done <<< "$SUMS"
+          while read -r package file _; do
+            [[ -n "$package" ]] || continue
+            rm -rf npm && mkdir npm
+            patiently "$package" npm pack --silent --prefer-online --ignore-scripts --pack-destination npm "$package"
+            same npm/*.tgz "$file"
+          done <<< "$PACKAGES"
+      - name: The command
+        working-directory: dist
+        env:
+          RUN: ${{ matrix.part.run }}
+        run: bash -euo pipefail -c "$RUN"
+
+  promote:
+    name: promote
+    needs: [build, publish, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    # One after the other, so that none decides on what another one is about to change.
+    concurrency:
+      group: promote-${{ github.workflow }}
+      queue: max
+    permissions:
+      contents: write # marks the release as the latest
+      id-token: write # tells npm which workflow this is
+    env:
+      PACKAGES: ${{ needs.publish.outputs.packages }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - *npm
+      - id: promote
+        name: Make it the version that people get
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stop() { echo "::error::$1" >&2; exit 1; }
+          # In `sort -V` a tilde comes before everything, so 1.0.0-beta.1 is older than 1.0.0.
+          newest() { [[ "$(printf '%s\n' "$1" "$VERSION" | tr - '~' | sort -V | tail -1 | tr '~' -)" == "$VERSION" ]]; }
+          channel=latest
+          [[ "$VERSION" != *-* ]] || channel=next
+          while read -r package _; do
+            [[ -n "$package" ]] || continue
+            current=$(npm view "${package%@*}" dist-tags --json --prefer-online | jq -r --arg channel "$channel" '.[$channel] // empty')
+            if newest "$current"; then npm dist-tag add "$package" "$channel"; else echo "$channel stays at $current"; fi
+          done <<< "$PACKAGES"
+          if [[ "$channel" == latest ]]; then
+            current=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> why) || {
+              grep -q 'HTTP 404' why || stop "GitHub does not say which release is the latest"
+              current=
+            }
+            if newest "${current#v}"; then latest=true; else latest=false; fi
+            gh release edit "$TAG" --prerelease=false --latest="$latest"
+          fi
