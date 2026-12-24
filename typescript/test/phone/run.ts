@@ -17,8 +17,6 @@ const root = join(import.meta.dirname, "../..");
 const home = join(root, "build/phone");
 const EXPO_GO = "host.exp.Exponent";
 const minutes = (count: number) => count * 60_000;
-/** Ends what goes on beside the test. */
-const over = new AbortController();
 
 const run = async (command: string, args: string[], within: number, directory = root, variables = {}) => {
   const output = await program(command, args, {
@@ -46,19 +44,19 @@ async function hasExpoGo(udid: string): Promise<boolean> {
   }
 }
 
-async function fetchExpoGo(): Promise<string> {
-  const asked = { within: minutes(1), limit: 1024 * 1024, attempts: 3, signal: over.signal };
+/** A simulator that nobody used yet comes without it. */
+async function installExpoGo(udid: string): Promise<void> {
+  const asked = { within: minutes(1), limit: 1024 * 1024, attempts: 3 };
   const versions = (await request("https://api.expo.dev/v2/versions/latest", asked)).json() as {
     data: { sdkVersions: Record<string, { iosClientUrl: string }> };
   };
   const { iosClientUrl } = versions.data.sdkVersions[`${expo()}.0.0`]!;
-  const archive = await request(iosClientUrl, { ...asked, within: minutes(5), limit: 1024 ** 3 });
+  const archive = await request(iosClientUrl, { within: minutes(5), limit: 1024 ** 3, attempts: 3 });
   const app = join(home, "ExpoGo.app");
   await mkdir(app);
   await writeFile(join(home, "ExpoGo.tar.gz"), archive.body);
   await run("tar", ["-xzf", "../ExpoGo.tar.gz"], minutes(1), app);
-  console.log("Expo Go is fetched");
-  return app;
+  await simctl("install", udid, app);
 }
 
 async function until(what: string, within: number, holds: () => boolean): Promise<void> {
@@ -124,15 +122,15 @@ const server = createServer(async (incoming, response) => {
     const number = searchParams.get("seen");
     seen.push(number ?? "nothing");
     waiting.add(response);
-    const left = new AbortController();
+    const over = new AbortController();
     response.on("close", () => {
       waiting.delete(response);
-      left.abort();
+      over.abort();
     });
     const within = 10_000;
     const next = await folders.after(number === null ? undefined : Number(number), {
       within,
-      signal: left.signal,
+      signal: over.signal,
     });
     response.end(JSON.stringify(next));
   } else if (pathname === "/folders") {
@@ -165,9 +163,7 @@ await cp(join(root, "examples/phone"), home, { recursive: true });
 await cp(join(import.meta.dirname, "Drive.tsx"), join(home, "Drive.tsx"));
 const index = await readFile(join(home, "index.ts"), "utf8");
 await writeFile(join(home, "index.ts"), index.replaceAll("App", "Drive"));
-const tarball = (
-  await run("pnpm", ["pack", "--config.ignore-scripts=true", "--pack-destination", home], minutes(1))
-)
+const tarball = (await run("pnpm", ["pack", "--pack-destination", home], minutes(1)))
   .trim()
   .split("\n")
   .at(-1)!;
@@ -184,16 +180,8 @@ await Promise.all([
 ]);
 console.log("the example compiles and passes its lint with the package as it ships");
 
-interface Phone {
-  udid: string;
-  name: string;
-  state: string;
-  /** Xcode has called it both, and leaves it out for a simulator that nobody used yet. */
-  lastUsedAt?: string;
-  lastBootedAt?: string;
-}
 const { devices } = JSON.parse(await simctl("list", "devices", "available", "--json")) as {
-  devices: Record<string, Phone[]>;
+  devices: Record<string, { udid: string; name: string; state: string }[]>;
 };
 const phones = Object.entries(devices).flatMap(([system, list]) => (system.includes("iOS") ? list : []));
 const wanted = process.env["PHONE"];
@@ -202,17 +190,13 @@ const phone = wanted
   : (phones.find(({ state }) => state === "Booted") ?? phones.find(({ name }) => name.startsWith("iPhone")));
 if (!phone) throw new Error("there is no iOS simulator");
 const wasOff = phone.state !== "Booted";
-// A new simulator comes without it. Only this goes on while it starts, because the start needs every core.
-const fetching = phone.lastUsedAt || phone.lastBootedAt ? undefined : fetchExpoGo();
-// A failure counts once the simulator runs, because one that still starts cannot be shut down.
-fetching?.catch(() => {});
 if (wasOff) await simctl("bootstatus", phone.udid, "-b");
-console.log("the simulator runs");
 const { udid } = phone;
 const free = createServer();
 const port = await listen(free);
 await new Promise((resolve) => free.close(resolve));
 
+const over = new AbortController();
 const bundler = program("pnpm", ["exec", "expo", "start", "--go", "--localhost", "--port", String(port)], {
   within: minutes(15),
   limit: 10 * 1024 * 1024,
@@ -224,7 +208,7 @@ const bundler = program("pnpm", ["exec", "expo", "start", "--go", "--localhost",
 });
 
 try {
-  if (!(await hasExpoGo(udid))) await simctl("install", udid, await (fetching ?? fetchExpoGo()));
+  if (!(await hasExpoGo(udid))) await installExpoGo(udid);
   // Otherwise the system asks a person whether the link may open the app, and nobody is there.
   const approval = "com.apple.launchservices.schemeapproval";
   const link = "com.apple.CoreSimulator.CoreSimulatorBridge-->exp";
