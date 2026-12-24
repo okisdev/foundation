@@ -170,7 +170,20 @@ function encode<T>(format: Format<T>, data: T): string {
 /** What a value is, without anything of what is in it, because a reason ends up in a log. */
 function kindOf(value: unknown): string {
   if (typeof value === "number") return String(value);
-  return typeof value === "object" ? Object.prototype.toString.call(value).slice(8, -1) : typeof value;
+  if (typeof value !== "object" || value === null) return typeof value;
+  const tag = Object.prototype.toString.call(value).slice(8, -1);
+  return tag === "Object" ? value.constructor.name : tag;
+}
+
+/** A Map, bytes, a Blob, a class with private fields: JSON sees only the open fields of an object, and these keep their content elsewhere. */
+function hidesContent(value: unknown): boolean {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const kind: unknown = Object.getPrototypeOf(value);
+  // Plain data, also when it comes from another window.
+  if (kind === null || Object.getPrototypeOf(kind) === null) return false;
+  const isBuiltIn = Object.prototype.toString.call(value) !== "[object Object]";
+  // The Blob of React Native looks like any other object.
+  return isBuiltIn || Object.keys(value).length === 0 || value instanceof Blob;
 }
 
 /** JSON turns these into something else without a word. A field that is `undefined` it only leaves out. */
@@ -181,8 +194,7 @@ function refuseLoss(this: Record<string, unknown>, key: string, value: unknown):
     (typeof value === "number" && !Number.isFinite(value)) ||
     (value === null && own instanceof Date) ||
     (Array.isArray(this) && ["undefined", "function", "symbol"].includes(typeof value)) ||
-    // A Map, bytes, a Blob: JSON sees only the fields of an object, and these keep their content elsewhere.
-    (typeof value === "object" && value !== null && !["Object", "Array"].includes(kindOf(value)));
+    hidesContent(value);
   if (lost) throw new Failure("refused", `a value of the kind ${kindOf(own)} cannot be stored`);
   return value;
 }

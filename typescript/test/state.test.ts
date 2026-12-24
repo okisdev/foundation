@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { runInNewContext } from "node:vm";
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -114,33 +115,64 @@ test("saves happen in the order they were asked for", async () => {
   expect(JSON.parse(slot.text!).data).toEqual({ name: "b" });
 });
 
-test("what JSON would turn into something else is refused", async () => {
-  const slot = slow();
-  const store = await openStore<unknown>(slot, { version: 1, initial: null, parse: (data) => data });
-  const lost = [Number.NaN, { deep: [Infinity] }, [undefined], { at: new Date(Number.NaN) }];
-  const opaque = [new Map([["a", 1]]), { list: new Set([1]) }, new Uint8Array(2), new ArrayBuffer(2)];
-  const labelled = [
-    Object.assign(new Map([["a", 1]]), { version: 1 }),
-    Object.assign(new Blob(["a"]), { name: "a" }),
-  ];
-  for (const value of [...lost, ...opaque, ...labelled, new Blob(["a"])]) {
-    await expect(store.set(value)).rejects.toMatchObject({ kind: "refused" });
+describe("what JSON would turn into something else", () => {
+  const open = async () => {
+    const slot = slow();
+    const store = await openStore<unknown>(slot, { version: 1, initial: null, parse: (data) => data });
+    return { slot, store };
+  };
+  class Hidden {
+    #secret = "secret";
+    tell() {
+      return this.#secret;
+    }
   }
-  const secret = store.set({ form: new URLSearchParams({ password: "secret" }) });
-  await expect(secret).rejects.toMatchObject({
-    reason: "a value of the kind URLSearchParams cannot be stored",
-  });
-  expect(slot.text).toBeNull();
-});
-
-test("an object of a class is stored by its fields", async () => {
   class Point {
     x = 1;
   }
-  const slot = slow();
-  const store = await openStore<unknown>(slot, { version: 1, initial: null, parse: (data) => data });
-  await store.set(new Point());
-  expect(store.value).toEqual({ x: 1 });
+
+  test.each<[string, unknown]>([
+    ["NaN", Number.NaN],
+    ["-Infinity", { deep: [-Infinity] }],
+    ["undefined", [undefined]],
+    ["Date", { at: new Date(Number.NaN) }],
+    ["Map", Object.assign(new Map([["a", 1]]), { version: 1 })],
+    ["Set", { list: new Set([1]) }],
+    ["Uint8Array", new Uint8Array(2)],
+    ["ArrayBuffer", new ArrayBuffer(2)],
+    ["Blob", Object.assign(new Blob(["a"]), { preview: "a" })],
+    ["URLSearchParams", new URLSearchParams({ password: "secret" })],
+    ["Hidden", { draft: new Hidden() }],
+  ])("%s is refused by its name, without its content", async (name, value) => {
+    const { slot, store } = await open();
+    const { error } = await outcome(store.set(value));
+    expect(error).toMatchObject({ kind: "refused", reason: `a value of the kind ${name} cannot be stored` });
+    expect(slot.text).toBeNull();
+  });
+
+  test("the Blob of React Native is refused, which looks like any other object", async () => {
+    class NativeBlob {
+      static [Symbol.hasInstance] = (value: object) => "blobId" in value;
+      blobId = "1";
+    }
+    vi.stubGlobal("Blob", NativeBlob);
+    const { store } = await open();
+    await expect(store.set(new NativeBlob())).rejects.toMatchObject({ kind: "refused" });
+    vi.unstubAllGlobals();
+  });
+
+  test.each<[string, unknown, unknown]>([
+    ["an object with fields of a class", new Point(), { x: 1 }],
+    ["a date", { at: new Date(0) }, { at: "1970-01-01T00:00:00.000Z" }],
+    ["a field that is undefined", { a: undefined, b: null }, { b: null }],
+    ["an object without a prototype", Object.assign(Object.create(null), { a: 1 }), { a: 1 }],
+    ["an empty object", {}, {}],
+    ["data of another window", runInNewContext("({ list: [1, {}] })"), { list: [1, {}] }],
+  ])("%s is stored", async (_name, value, stored) => {
+    const { store } = await open();
+    await store.set(value);
+    expect(store.value).toEqual(stored);
+  });
 });
 
 test("a value that is frozen on the outside is frozen inside too", async () => {
