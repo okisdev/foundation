@@ -7,7 +7,7 @@ A language neutral standard for the boundaries of an app, with one implementatio
 - `make check`: everything, before a change is done. CI runs the same.
 - `make consistency`: after a change in `standard/`, a version, or a link.
 - `make ci`: after a change in `.github/`, `standard/ci.*`, or the workflow that README.md shows. It takes the scripts out of the shared workflows and runs them, so nothing is published.
-- `cd rust && cargo test --test standard <boundary>`: the cases of one boundary in Rust.
+- `cd rust && cargo test <boundary>`: the cases and tests of one boundary in Rust.
 - `cd typescript && pnpm vitest run test/<boundary>.test.ts`: the cases of one boundary in TypeScript.
 - `make adoption`: after a change in a lint file, an export, or a public name.
 - `cd typescript && pnpm build && pnpm test-window`: after a change in `src/electron` or the window example. It opens real windows that nobody sees.

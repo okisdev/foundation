@@ -135,7 +135,7 @@ A part is a command on a machine:
 
 | Field | Meaning |
 | --- | --- |
-| `run` | The command, the same as on a laptop. The tools of the `mise.toml` are there, and so is the parent commit, `HEAD^`. |
+| `run` | The command, the same as on a laptop. In a check and a build, the tools of the `mise.toml` are there. A check also has the parent commit, `HEAD^`. A build gets the `VERSION` and leaves its files in `dist/`. What verifies a release starts with the `VERSION` and the published files, and with nothing of the repository. |
 | `runner` | `linux`, `linux-arm64`, `macos`, or `windows`. The first part of `first` also names the machine for the bookkeeping, so let it be `linux`. |
 | `paths` | The files it depends on, as Git pathspecs with spaces between them, the one that says what the command does included. Without it, all files. |
 | `cache`, `lock` | Folders to keep between runs, and the files that decide what is in them. Leave both out until the table of a run shows that preparing takes longer than a cache would. |
@@ -146,7 +146,7 @@ A part is a command on a machine:
 - **What follows a release**, such as a Homebrew formula, is a job of the app with `needs: release`.
 - **To go back**, run `npm dist-tag add app@<version> latest` and `gh release edit v<version> --latest`.
 - **To run everything again**, a workflow that runs at night passes `fresh: true`.
-- **On machines of your own**, pass `machines`, which says what label each name stands for, such as `{ "linux": "my-linux" }`. Do that in one private workflow that calls these two, and let your private repositories call that one. Then a machine is replaced in one place, and no public repository can reach it. What publishes stays on machines of GitHub, because npm accepts no others.
+- **On machines of your own**, pass `machines`, which says what label each name stands for, such as `{ "linux": "my-linux", "macos": "my-mac" }`. It replaces the whole table, so it has every name that a part uses. Do that in one private workflow that calls these two, and let your private repositories call that one. Then a machine is replaced in one place, and no public repository can reach it. What publishes stays on machines of GitHub, because npm accepts no others.
 
 A job of your own beside them follows the same rules. [actionlint](https://github.com/rhysd/actionlint) and [zizmor](https://docs.zizmor.sh) find most of what breaks them, and the last line finds a job without a time limit. This belongs into the lint of the app:
 

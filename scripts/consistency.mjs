@@ -26,13 +26,17 @@ for (const boundary of boundaries) {
   }
 }
 
+const packageIn = (path) => {
+  const [, tag, version] = text(path).match(/download\/v([^/]+)\/okisdev-foundation-(.+)\.tgz/) ?? [];
+  return { [`${path}, the tag`]: tag, [`${path}, the package`]: version };
+};
 const versions = {
   "rust/Cargo.toml": text("rust/Cargo.toml").match(/^version = "(.+)"$/m)?.[1],
   "typescript/package.json": JSON.parse(text("typescript/package.json")).version,
   "CHANGELOG.md": text("CHANGELOG.md").match(/^## (\S+)$/m)?.[1],
   "README.md": text("README.md").match(/tag = "v([^"]+)"/)?.[1],
-  "README.md, the package": text("README.md").match(/okisdev-foundation-(.+)\.tgz/)?.[1],
-  "the phone example": text("typescript/examples/phone/package.json").match(/okisdev-foundation-(.+)\.tgz/)?.[1],
+  ...packageIn("README.md"),
+  ...packageIn("typescript/examples/phone/package.json"),
   ...(process.env.TAG ? { "the tag": process.env.TAG.replace(/^v/, "") } : {}),
 };
 if (new Set(Object.values(versions)).size !== 1) problems.push(`versions differ: ${JSON.stringify(versions)}`);
