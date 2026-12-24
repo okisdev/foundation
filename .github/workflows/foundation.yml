@@ -20,7 +20,7 @@ jobs:
         [
           { "run": "make check", "runner": "linux", "cache": "rust/target ~/.cargo/registry", "lock": "rust/Cargo.lock" },
           { "run": "make check", "runner": "macos", "cache": "rust/target ~/.cargo/registry", "lock": "rust/Cargo.lock" },
-          { "run": "make phone", "runner": "macos", "paths": "typescript Makefile :!*.md" }
+          { "run": "make phone", "runner": "macos", "paths": "typescript/src typescript/examples/phone typescript/test/phone typescript/*.json typescript/pnpm-lock.yaml Makefile" }
         ]
 
   release:

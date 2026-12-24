@@ -237,6 +237,7 @@ const runners = {
     moved = false,
     away = false,
     verifyParts = '[{ "run": "true", "runner": "linux" }]',
+    machines = release.on.workflow_call.inputs.machines.default,
   }) {
     const built = parts.map((files) =>
       Object.fromEntries(
@@ -287,7 +288,7 @@ const runners = {
     Object.assign(env, {
       BUILD: '[{ "run": "make dist", "runner": "linux" }]',
       VERIFY: verifyParts,
-      MACHINES: release.on.workflow_call.inputs.machines.default,
+      MACHINES: machines,
     });
     let at;
     const next = async (name, job, id, more, folder) => {
