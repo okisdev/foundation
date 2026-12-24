@@ -33,7 +33,7 @@ const inode = (path: string) => (existsSync(path) ? statSync(path).ino : undefin
 interface FileCase {
   stored: string | null;
   set?: Name;
-  meanwhile?: string;
+  meanwhile?: string | null;
   linked?: boolean;
   blocked?: boolean;
   expect: {
@@ -64,7 +64,8 @@ cases<FileCase>(
     const { value: store, error } = await outcome(openStore(fileSlot(path), FORMAT));
     expectFailure(error, expected.failure);
     if (store && set) {
-      if (meanwhile !== undefined) await replace(real, meanwhile);
+      if (meanwhile === null) rmSync(real);
+      else if (meanwhile !== undefined) await replace(real, meanwhile);
       if (blocked) chmodSync(folder, 0o500);
       const saved = await outcome(store.set(set));
       chmodSync(folder, 0o700);
@@ -111,6 +112,33 @@ test("saves happen in the order they were asked for", async () => {
   await Promise.all(["a", "b"].map((name) => store.set({ name })));
   expect(store.value).toEqual({ name: "b" });
   expect(JSON.parse(slot.text!).data).toEqual({ name: "b" });
+});
+
+test("what JSON would turn into something else is refused", async () => {
+  const slot = slow();
+  const store = await openStore<unknown>(slot, { version: 1, initial: null, parse: (data) => data });
+  for (const value of [Number.NaN, { deep: [Infinity] }, new Map([["a", 1]]), { list: new Set([1]) }]) {
+    await expect(store.set(value)).rejects.toMatchObject({ kind: "refused" });
+  }
+  expect(slot.text).toBeNull();
+});
+
+test("a value that is frozen on the outside is frozen inside too", async () => {
+  const parse = (data: unknown) => Object.freeze(data as { list: string[] });
+  const store = await openStore(slow(), { version: 1, initial: { list: ["a"] }, parse });
+  expect(() => store.value.list.push("b")).toThrow(TypeError);
+});
+
+test("the way to a file goes through the folders that the system goes through", async () => {
+  mkdirSync(join(folder, "far/near"), { recursive: true });
+  symlinkSync(join(folder, "far/near"), join(folder, "short"));
+  const path = `${folder}/short/../state.json`;
+  await replace(path, "there");
+  expect(readFileSync(path, "utf8")).toBe("there");
+  expect(existsSync(join(folder, "state.json"))).toBe(false);
+  symlinkSync("short/../linked.json", join(folder, "link.json"));
+  await replace(join(folder, "link.json"), "there too");
+  expect(readFileSync(join(folder, "far/linked.json"), "utf8")).toBe("there too");
 });
 
 test("a value cannot be changed behind the back of its store", async () => {
@@ -268,11 +296,8 @@ test("a value that could not be read back is refused", async () => {
   };
   const store = await openStore(fileSlot(path), { version: 1, initial: 0, parse });
   await store.set(1.5);
-  // JSON has no infinity and stores it as nothing.
-  for (const value of [Infinity, undefined as never]) {
-    const { error } = await outcome(store.set(value));
-    expectFailure(error, { kind: "refused", reason: "read back" });
-  }
+  const { error } = await outcome(store.set(undefined as never));
+  expectFailure(error, { kind: "refused", reason: "read back" });
   expect(store.value).toBe(1.5);
   expect((await openStore(fileSlot(path), { version: 1, initial: 0, parse })).value).toBe(1.5);
 });

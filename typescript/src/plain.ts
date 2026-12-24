@@ -15,10 +15,13 @@ function isPlain(value: unknown): value is object {
   return Array.isArray(value) || kind === Object.prototype || kind === null;
 }
 
+/** What is frozen all the way down. That something is frozen says nothing about what is inside it. */
+const frozen = new WeakSet<object>();
+
 /** Makes plain data unchangeable, all the way down. */
 export function freeze<T>(value: T): T {
-  if (isPlain(value) && !Object.isFrozen(value)) {
-    Object.freeze(value);
+  if (isPlain(value) && !frozen.has(value)) {
+    frozen.add(Object.freeze(value));
     for (const inner of Object.values(value)) freeze(inner);
   }
   return value;

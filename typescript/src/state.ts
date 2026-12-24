@@ -164,7 +164,18 @@ export class Store<T> {
 }
 
 function encode<T>(format: Format<T>, data: T): string {
-  return JSON.stringify({ version: format.version, data }, null, 2);
+  return JSON.stringify({ version: format.version, data }, refuseLoss, 2);
+}
+
+/** JSON turns these into something else without a word. */
+function refuseLoss(_key: string, value: unknown): unknown {
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    throw new Failure("refused", `${value} cannot be stored`);
+  }
+  if (value instanceof Map || value instanceof Set) {
+    throw new Failure("refused", "a Map or a Set cannot be stored, only what is in it");
+  }
+  return value;
 }
 
 function readBack<T>(text: string, format: Format<T>): T {

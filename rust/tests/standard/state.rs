@@ -47,7 +47,8 @@ impl Stored for Named {
 struct FileCase {
     stored: Option<String>,
     set: Option<Named>,
-    meanwhile: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    meanwhile: Option<Value>,
     #[serde(default)]
     linked: bool,
     #[serde(default)]
@@ -107,8 +108,10 @@ fn files() {
         };
         if let Some(store) = &mut store {
             report.failure(&name, None, case.expect.failure.as_ref());
-            if let Some(other) = &case.meanwhile {
-                replace(&real, other.as_bytes()).unwrap();
+            match &case.meanwhile {
+                None => {}
+                Some(Value::String(other)) => replace(&real, other.as_bytes()).unwrap(),
+                Some(_) => fs::remove_file(&real).unwrap(),
             }
             if case.blocked {
                 fs::set_permissions(folder.path(), Permissions::from_mode(0o500)).unwrap();

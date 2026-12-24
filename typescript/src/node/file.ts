@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readFile, readlink, realpath, rename, rm } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { Failure } from "../failure.ts";
 import type { Slot } from "../state.ts";
@@ -60,7 +60,7 @@ export async function replace(path: string, content: string | Uint8Array): Promi
 async function behind(path: string): Promise<string> {
   // No system follows more of them.
   const mostLinks = 40;
-  let file = resolve(path);
+  let file = await inRealFolder(path);
   for (let links = 0; links <= mostLinks; links++) {
     const next = await readlink(file).catch((error: unknown) => {
       // It is there and no link, or it is not there.
@@ -68,10 +68,18 @@ async function behind(path: string): Promise<string> {
       throw error;
     });
     if (next === undefined) return file;
-    // `..` in a link starts at the real folder, not at the way that led there.
-    file = resolve(await realpath(dirname(file)), next);
+    file = await inRealFolder(isAbsolute(next) ? next : `${dirname(file)}/${next}`);
   }
   throw new Failure("refused", "its links lead nowhere");
+}
+
+/** `..` after a link starts at the folder it leads to, and only the system knows which one that is. */
+async function inRealFolder(path: string): Promise<string> {
+  const folder = await realpath(dirname(path)).catch((error: unknown) => {
+    if (hasCode(error, "ENOENT")) return resolve(dirname(path));
+    throw error;
+  });
+  return join(folder, basename(path));
 }
 
 function hasCode(error: unknown, code: string): boolean {
