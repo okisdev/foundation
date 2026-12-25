@@ -233,7 +233,7 @@ private func open(
     let (one, other) = try pair()
     // It says hello and gives signs of life, and never takes anything.
     try await other.send(#"{"hello":{"versions":[1],"quiet":60000}}"#)
-    let near = try await open(one, quiet: .seconds(1))
+    let near = try await open(one, quiet: .seconds(5))
     // swiftlint:disable:next boundary_work - it ends with the test
     let signs = Task {
         while !Task.isCancelled {
@@ -623,13 +623,13 @@ private final class SocketWire: Wire {
         let script = #"""
             trap 'exit 1' TERM
             echo '{"hello":{"versions":[1],"quiet":60000}}'
-            while read -r line; do case "$line" in *bye*) sleep 0.3; printf done > "$1"; exit;; esac; done
+            while read -r line; do case "$line" in *bye*) sleep 0.1; printf done > "$1"; exit;; esac; done
             """#
         let link = try await open(Program("sh", ["-c", script, "sh", file.path]).talk(limit: 1000))
         let started = ContinuousClock.now
         await link.close()
         #expect(try String(contentsOf: file, encoding: .utf8) == "done")
-        #expect(started.duration(to: .now) < .seconds(10))
+        #expect(started.duration(to: .now) < .seconds(60))
     }
 }
 

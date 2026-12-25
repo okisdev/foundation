@@ -6,6 +6,8 @@ private let longestRefusal = 8 * 1024
 private let longestWaitForWords = Duration.seconds(1)
 /// How much can arrive before the server has to wait, in bytes.
 private let mostUnread = 1024 * 1024
+/// The system does not always stand still when it is told to. Then the answer ends, because nobody knows how much more would fill the memory.
+private let mostHeld = 64 * 1024 * 1024
 
 /// What an HTTP service answered.
 public struct Answer: Sendable {
@@ -151,8 +153,13 @@ private final class Inlet: Sendable {
 
     func put(_ data: Data, _ task: URLSessionTask) {
         let news = state.withLock { state in
+            if state.isOver { return state.news }
             state.arrived.append(data)
-            if state.arrived.count - state.told > mostUnread {
+            if state.arrived.count > mostHeld {
+                let reason = "it sends more than anybody takes"
+                (state.isOver, state.failure) = (true, Failure(.unavailable, reason))
+                task.cancel()
+            } else if state.arrived.count - state.told > mostUnread {
                 // Said again when more comes, because the system can lose a pause that begins right after another one ended.
                 state.told = state.arrived.count
                 state.paused?.resume()

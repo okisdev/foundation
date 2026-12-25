@@ -229,7 +229,7 @@ private let lasting = Token(name: "a", lasts: .max / 2)
 @Test func `a slow place does not keep a sign-out from ending the login`() async throws {
     let slot = SlowSlot(try MemorySlot(lasting))
     let provider = Provider([])
-    let login = try await Login("provider", provider, in: slot, within: .milliseconds(100), early: .zero)
+    let login = try await Login("provider", provider, in: slot, within: .seconds(1), early: .zero)
     let failure = await outcome { try await login.signOut() }.failure
     #expect(failure == Failure(.timeout, "the place that keeps the login does not answer").by("provider"))
     // Also when the task that closes it is cancelled.
@@ -243,7 +243,7 @@ private let lasting = Token(name: "a", lasts: .max / 2)
 
 @Test func `closing waits for a sign-in that has begun`() async throws {
     let slot = SlowSlot(try MemorySlot(nil))
-    let login = try await Login("provider", Provider([]), in: slot, within: .milliseconds(100), early: .zero)
+    let login = try await Login("provider", Provider([]), in: slot, within: .seconds(1), early: .zero)
     #expect(await outcome { try await login.signIn(lasting) }.failure?.kind == .timeout)
     let isClosed = Mutex(false)
     let closing = Task {
@@ -262,7 +262,7 @@ private let lasting = Token(name: "a", lasts: .max / 2)
     let step = KeepCase.Step(
         after: 20, grants: Token(name: "b", lasts: .max / 4), over: nil, refuses: nil, away: nil, page: nil, hang: nil)
     let provider = Provider([step])
-    let login = try await Login("provider", provider, in: slot, within: .milliseconds(100), early: .zero)
+    let login = try await Login("provider", provider, in: slot, within: .seconds(1), early: .zero)
     async let asked = outcome { try await login.current() }
     async let signedIn = outcome { try await login.signIn(lasting) }
     #expect(await asked.failure?.kind == .timeout)

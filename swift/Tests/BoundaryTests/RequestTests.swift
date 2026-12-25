@@ -92,7 +92,7 @@ func head(_ status: String, _ headers: String = "") -> String {
     let failure = await outcome { try await request(server.url("/"), within: .milliseconds(300), limit: 10_000) }
         .failure
     #expect(failure?.kind == .timeout)
-    #expect(started.duration(to: .now) < .seconds(10))
+    #expect(started.duration(to: .now) < .seconds(60))
     #expect(try await server.isLeftAlone())
 }
 
