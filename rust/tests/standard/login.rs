@@ -44,6 +44,7 @@ struct Action {
     leaves: Option<u64>,
     #[serde(default)]
     ask: bool,
+    instead_of: Option<String>,
     sign_in: Option<Named>,
     #[serde(default)]
     sign_out: bool,
@@ -198,11 +199,14 @@ async fn logins() {
             .await
             .unwrap();
         let started = Instant::now();
+        // Every login that somebody can have used so far.
+        let known = Arc::new(Mutex::new(Vec::from_iter(stored.lock().unwrap().clone())));
         let doing: Vec<_> = case
             .r#do
             .into_iter()
             .map(|action| {
                 let (login, stored) = (login.clone(), Arc::clone(&stored));
+                let known = Arc::clone(&known);
                 tokio::spawn(async move {
                     sleep_until(started + Duration::from_millis(action.at)).await;
                     let begun = Instant::now();
@@ -214,9 +218,18 @@ async fn logins() {
                             *stored.lock().unwrap() = Some(other.into());
                             return Ok(None);
                         }
-                        if action.ask {
-                            let current = login.current().await?;
-                            return Ok(current.map(|held| held.name));
+                        let find = |name| {
+                            let known = known.lock().unwrap();
+                            known.iter().find(|held: &&Held| held.name == name).cloned()
+                        };
+                        let used = action.instead_of.map(|name| find(name).unwrap());
+                        if action.ask || used.is_some() {
+                            let answer = match used {
+                                Some(used) => login.instead_of(&used).await?,
+                                None => login.current().await?,
+                            };
+                            known.lock().unwrap().extend(answer.clone());
+                            return Ok(answer.map(|held| held.name));
                         }
                         if let Some(new) = action.sign_in {
                             return login.sign_in(new.into()).await.map(|()| None);
@@ -310,6 +323,27 @@ async fn a_place_that_hangs_holds_nobody_up_and_loses_nothing() {
     while login.current().await != Ok(Some(2)) {
         assert!(Instant::now() < deadline);
     }
+}
+
+#[tokio::test]
+async fn closing_waits_for_a_sign_in_that_has_begun() {
+    let (go, wait) = mpsc::channel();
+    let stored = Arc::new(Mutex::new(None));
+    let limits = Limits {
+        within: Duration::from_millis(50),
+        early: Duration::ZERO,
+    };
+    let place = Slow(wait, Arc::clone(&stored));
+    let login = Login::open("provider", Counting::default(), place, limits)
+        .await
+        .unwrap();
+    assert_eq!(login.sign_in(7).await.unwrap_err().kind, Kind::Timeout);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        go.send(Ok(())).unwrap();
+    });
+    login.close().await;
+    assert_eq!(*stored.lock().unwrap(), Some(7));
 }
 
 #[tokio::test]
@@ -454,8 +488,8 @@ struct Crashing(AtomicU32, Arc<AtomicU32>);
 impl Provider for Crashing {
     type Login = u32;
 
-    fn left(&self, _: &u32) -> Duration {
-        Duration::ZERO
+    fn left(&self, login: &u32) -> Duration {
+        Duration::from_secs(u64::from(*login) * 3600)
     }
 
     async fn refresh(&self, _: &u32) -> Result<Refreshed<u32>, Failure> {

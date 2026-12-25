@@ -8,7 +8,7 @@
     "types": "tsc --noEmit"
   },
   "dependencies": {
-    "@okisdev/foundation": "https://github.com/okisdev/foundation/releases/download/v0.0.3/okisdev-foundation-0.0.3.tgz",
+    "@okisdev/foundation": "https://github.com/okisdev/foundation/releases/download/v0.0.4/okisdev-foundation-0.0.4.tgz",
     "expo": "~58.1.5",
     "expo-network": "~58.0.6",
     "expo-sqlite": "~58.0.20",

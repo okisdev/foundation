@@ -5,10 +5,17 @@ import Testing
 
 private let folder = URL(filePath: #filePath).appending(path: "../../../../standard").standardized
 
+private let servesNobody = "an app for a Mac, a phone, or a watch asks services and is none"
+
 /// The groups and cases that Swift cannot run, with the reason.
 let unsupported: [String: String] = [
     "identity.token":
         "the package has no way to check a token, so a service brings one and `accept` tells its answers apart",
+    "service.body": servesNobody,
+    "service.tries": servesNobody,
+    "service.signature": servesNobody,
+    "service.once": servesNobody,
+    "service.status": servesNobody,
     "work.worker/crash-restarted": "a trap ends the whole program, so nothing in it can notice",
     "work.worker/waiting-visible": "a trap ends the whole program, so nothing in it can notice",
     "work.worker/forced-to-stop": "Swift cannot end a task that ignores its cancellation",
@@ -78,10 +85,11 @@ func cases<Fields: Checked>(_ boundary: String, _ group: String, _: Fields.Type 
 }
 
 struct ExpectedFailure: Checked {
-    static let known: Set = ["kind", "reason", "peer"]
+    static let known: Set = ["kind", "reason", "peer", "denied"]
     let kind: Failure.Kind
     let reason: String?
     let peer: String?
+    var denied: Bool?
 }
 
 func expect(_ failure: Failure?, _ expected: ExpectedFailure?, at location: SourceLocation = #_sourceLocation) {
@@ -89,6 +97,7 @@ func expect(_ failure: Failure?, _ expected: ExpectedFailure?, at location: Sour
     if let reason = expected?.reason {
         #expect(failure?.reason.contains(reason) == true, "\(String(describing: failure))", sourceLocation: location)
     }
+    if let denied = expected?.denied { #expect(failure?.isDenied == denied, sourceLocation: location) }
     if let peer = expected?.peer { #expect(failure?.peer == peer, sourceLocation: location) }
 }
 

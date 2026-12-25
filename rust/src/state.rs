@@ -4,7 +4,6 @@ use std::{
     collections::BTreeMap,
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -153,7 +152,7 @@ impl<T: Stored> Store<T> {
         if !matches!(decode::<T>(&bytes)?, Some((again, true)) if again == *value) {
             return Err(Failure::refused("the value would not read back the same"));
         }
-        replace(&self.path, &bytes)?;
+        New::beside(&self.path, false)?.fill(&bytes)?;
         Ok(Some(bytes))
     }
 
@@ -269,17 +268,13 @@ fn behind(path: &Path) -> io::Result<PathBuf> {
     const MOST_LINKS: usize = 40;
     let mut file = path.to_owned();
     for _ in 0..=MOST_LINKS {
-        match fs::read_link(&file) {
-            Ok(next) => file = file.parent().unwrap_or(Path::new("")).join(next),
-            // It is there and no link, or it is not there.
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::InvalidInput | io::ErrorKind::NotFound
-                ) =>
-            {
-                return Ok(file);
+        match fs::symlink_metadata(&file) {
+            Ok(found) if found.is_symlink() => {
+                let next = fs::read_link(&file)?;
+                file = file.parent().unwrap_or(Path::new("")).join(next);
             }
+            Ok(_) => return Ok(file),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(file),
             Err(error) => return Err(error),
         }
     }
@@ -289,31 +284,122 @@ fn behind(path: &Path) -> io::Result<PathBuf> {
     ))
 }
 
-/// Replaces a file completely or not at all, for a format that is not a [`Store`]. Only its owner can read it.
+/// Replaces a file completely or not at all, for a format that is not a [`Store`].
 ///
-/// The bytes go to a new file beside it, reach the disk, and take its name.
+/// The bytes go to a new file beside it, reach the disk, and take its name. A file that is there keeps its permissions, and a new one can be read by its owner only. On Windows, the folder decides who can read it.
 pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let target = behind(path)?;
-    let folder = match target.parent() {
-        Some(folder) if folder != Path::new("") => folder,
-        _ => Path::new("."),
-    };
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(folder)?;
-    let entry = File::open(folder)?;
-    let (new, mut file) = create_beside(&target)?;
-    let result = file
-        .write_all(bytes)
-        .and_then(|()| file.sync_all())
-        .and_then(|()| fs::rename(&new, &target));
-    if result.is_err() {
-        let _ = fs::remove_file(&new);
-        return result;
+    New::beside(path, true)?.fill(bytes)
+}
+
+/// A file that takes the name of another one once it is complete. Dropping it before that leaves nothing behind.
+#[derive(Debug)]
+pub(crate) struct New {
+    path: PathBuf,
+    target: PathBuf,
+    file: File,
+    folder: Folder,
+    is_done: bool,
+}
+
+impl New {
+    /// Creates it. With `keeps`, it gets the permissions of the file it replaces.
+    pub(crate) fn beside(path: &Path, keeps: bool) -> io::Result<Self> {
+        let target = behind(path)?;
+        let folder = Folder::of(&target)?;
+        let (path, file) = create_beside(&target)?;
+        let new = Self {
+            path,
+            target,
+            file,
+            folder,
+            is_done: false,
+        };
+        if keeps {
+            keep_permissions(&new.target, &new.file)?;
+        }
+        Ok(new)
     }
-    // From here on the new content is in place. Without this, a lost battery can bring the old one back, whole.
-    let _ = entry.sync_all();
+
+    fn fill(mut self, bytes: &[u8]) -> io::Result<()> {
+        self.file.write_all(bytes)?;
+        self.finish()
+    }
+
+    /// A second way to write into it.
+    #[cfg(feature = "download")]
+    pub(crate) fn writer(&self) -> io::Result<File> {
+        self.file.try_clone()
+    }
+
+    /// Brings it to the disk and gives it its name.
+    pub(crate) fn finish(mut self) -> io::Result<()> {
+        self.file.sync_all()?;
+        fs::rename(&self.path, &self.target)?;
+        self.is_done = true;
+        // From here on the new content is in place. Without this, a lost battery can bring the old one back, whole.
+        self.folder.sync();
+        Ok(())
+    }
+}
+
+impl Drop for New {
+    fn drop(&mut self) {
+        if !self.is_done {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// The folder that a file is in.
+#[derive(Debug)]
+struct Folder {
+    #[cfg(unix)]
+    entry: File,
+}
+
+impl Folder {
+    fn of(file: &Path) -> io::Result<Self> {
+        let path = match file.parent() {
+            Some(folder) if folder != Path::new("") => folder,
+            _ => Path::new("."),
+        };
+        let mut folders = DirBuilder::new();
+        folders.recursive(true);
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut folders, 0o700);
+        folders.create(path)?;
+        Ok(Self {
+            #[cfg(unix)]
+            entry: File::open(path)?,
+        })
+    }
+
+    #[cfg(unix)]
+    fn sync(&self) {
+        let _ = self.entry.sync_all();
+    }
+
+    /// Windows opens no folder like a file, and writes the new name down by itself.
+    #[cfg(not(unix))]
+    fn sync(&self) {}
+}
+
+#[cfg(unix)]
+fn keep_permissions(from: &Path, to: &File) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    match fs::metadata(from) {
+        Ok(found) => {
+            let mode = found.permissions().mode() & 0o777;
+            to.set_permissions(fs::Permissions::from_mode(mode))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+/// The folder decides who can read a file, and the new one is in the same folder.
+#[cfg(not(unix))]
+fn keep_permissions(_: &Path, _: &File) -> io::Result<()> {
     Ok(())
 }
 
@@ -325,16 +411,56 @@ fn create_beside(target: &Path) -> io::Result<(PathBuf, File)> {
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         name.push(format!(".{}-{number}.new", std::process::id()));
         let new = PathBuf::from(name);
-        let file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&new);
-        match file {
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        match options.open(&new) {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             file => return Ok((new, file?)),
         }
     }
+}
+
+/// A database that knows its version, and how to get from one to the next.
+pub trait Versioned {
+    /// The version it has now, and zero for a new one. Read it from the database each time, because another process can have changed it.
+    fn version(&mut self) -> Result<u32, Failure>;
+
+    /// Takes the step from the version before `to`, and saves the number `to` in the same transaction.
+    fn step(&mut self, to: u32) -> Result<(), Failure>;
+}
+
+/// Brings a database forward to the `newest` version this program knows, one version at a time.
+///
+/// A database of a newer version is refused and left alone. When a step fails, everything before it stays done.
+pub fn bring_forward(database: &mut impl Versioned, newest: u32) -> Result<(), Failure> {
+    let mut version = database.version()?;
+    while version < newest {
+        let to = version + 1;
+        let done = database.step(to);
+        let now = database.version();
+        if let Err(failure) = done {
+            // Another process can have taken the same step in this moment.
+            match now {
+                Ok(now) if now > version => version = now,
+                _ => return Err(failure),
+            }
+            continue;
+        }
+        let now = now?;
+        if now <= version {
+            let reason = format!("the step to version {to} did not save its number");
+            return Err(Failure::broken(reason));
+        }
+        version = now;
+    }
+    if version > newest {
+        return Err(Failure::refused(format!(
+            "it is of version {version}, and this program knows up to version {newest}"
+        )));
+    }
+    Ok(())
 }
 
 /// The part of the world a program is responsible for: what is there, and how to change it. [`Store::reconcile`] makes it what is wanted.

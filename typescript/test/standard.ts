@@ -14,6 +14,7 @@ export interface ExpectedFailure {
   kind: Kind;
   reason?: string;
   peer?: string;
+  denied?: boolean;
 }
 
 /** The groups and cases that Node cannot run, with the reason. */
@@ -66,12 +67,13 @@ export function expectFailure(error: unknown, expected: ExpectedFailure | undefi
     expect(error).toBeUndefined();
     return;
   }
-  only(expected, ["kind", "reason", "peer"]);
+  only(expected, ["kind", "reason", "peer", "denied"]);
   expect(error).toBeInstanceOf(Failure);
   const failure = error as Failure;
   expect(failure.kind).toBe(expected.kind);
   if (expected.reason) expect(failure.reason).toContain(expected.reason);
   if (expected.peer !== undefined) expect(failure.peer).toBe(expected.peer);
+  if (expected.denied) expect(failure.about).toBe("denied");
 }
 
 /** The clock counts whole milliseconds. */

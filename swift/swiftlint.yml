@@ -27,7 +27,8 @@ custom_rules:
     message: "Nothing checks it when it is read again. Use `Store` with `KeychainSlot`."
     severity: error
   boundary_work:
-    regex: '\bTask(\.detached)?\s*(\([^)]*\))?\s*\{[^{}]*(\bdo\s*\{[^{}]*)?\b(while|for\s+(try\s+)?await)\b'
+    # A loop over something that can fail. One that only follows a value of the app, or only counts time, cannot die, and one that feeds a stream hands its failure to the reader. It looks no further than the next empty line or function.
+    regex: '\bTask(\.detached)?\s*(\([^)]*\))?\s*\{(?!(?:(?!\bfunc\b|\n[ \t]*\n).){0,800}?\bcontinuation\.(yield|finish)\b)[^{}]*(\bdo\s*\{[^{}]*)?\b(for\s+try\s+await\b|while\b(?=(?:(?!\bfunc\b|\n[ \t]*\n).){0,400}?\btry[?!]?\s+await\s+(?!(\w+\.)*sleep\b)))'
     excluded_match_kinds: *outside
     message: "Nobody notices when it dies or hangs. Use `work`."
     severity: error

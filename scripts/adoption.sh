@@ -89,7 +89,9 @@ EOF
   cat >app.ts <<'EOF'
 import { call, type View, view } from "@okisdev/foundation";
 import { program } from "@okisdev/foundation/node";
+import { replyOf } from "@okisdev/foundation/service";
 
+if (replyOf(new Error("inside")).reason !== null) throw new Error("it told too much");
 const shown: View<string> = view.off("not started");
 const output = await call("program", { within: 5000 }, ({ signal }) =>
   program("printf", ["adopted"], { within: 5000, limit: 1024, signal }),
@@ -205,9 +207,11 @@ EOF
   refuses_line 'inside `call`' 'func around() { NWConnection(host: "a", port: 1, using: .tcp).start(queue: .main) }'
   refuses_line 'Use `Store`' 'func around(_ url: URL) throws { try Data().write(to: url, options: .atomic) }'
   refuses_line 'with `KeychainSlot`' 'func around(_ item: CFDictionary) { SecItemAdd(item, nil) }'
-  refuses_line 'Use `work`' 'func around() { Task { while true { await sync() } } }'
+  refuses_line 'Use `work`' 'func around() { Task { while true { try? await sync() } } }'
+  refuses_line 'Use `work`' 'func around() { Task { while true { try? await sync() } } }
+func other() { continuation.finish() }'
   refuses_line 'Use `work`' 'func around() { Task { do { for try await one in stream { use(one) } } catch {} } }'
-  printf '%s\n' 'import Foundation' '// Process() is only a word here.' 'func allowed(_ url: URL) throws -> Data { try Data(contentsOf: url) }' 'func cached(_ key: String) -> Data? { Cache.shared.data(for: key) }' 'func add(_ value: String, _ out: inout String) { value.write(to: &out) }' >Sources/App/Around.swift
+  printf '%s\n' 'import Foundation' '// Process() is only a word here.' 'func allowed(_ url: URL) throws -> Data { try Data(contentsOf: url) }' 'func cached(_ key: String) -> Data? { Cache.shared.data(for: key) }' 'func add(_ value: String, _ out: inout String) { value.write(to: &out) }' 'func follow() { Task { for await one in changes { show(one) } } }' 'func tick() { Task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(1)); count += 1 } } }' 'func tock() { Task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(1)) } } }' 'func other() async throws { try await fetch() }' 'func events() -> AsyncThrowingStream<Int, any Error> { AsyncThrowingStream { continuation in Task { do { for try await one in stream { continuation.yield(one) } } catch { continuation.finish(throwing: error) } } } }' >Sources/App/Around.swift
   lint
   echo "swift: adopted"
 }

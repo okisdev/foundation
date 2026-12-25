@@ -21,7 +21,7 @@
   },
   "overrides": [
     {
-      "files": ["src/*.ts", "src/web/*.ts", "src/electron/*.ts", "src/react-native/*.ts"],
+      "files": ["src/*.ts", "src/service/*.ts", "src/web/*.ts", "src/electron/*.ts", "src/react-native/*.ts"],
       "rules": {
         "no-restricted-imports": [
           "error",

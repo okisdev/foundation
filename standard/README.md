@@ -8,6 +8,9 @@ Software breaks at its boundaries: where it calls something, runs something, sto
 | Work | Something running in the background stops or hangs. Who notices? | [work.md](work.md) | [work.json](work.json) |
 | State | The process dies halfway through a change. What is true afterwards? | [state.md](state.md) | [state.json](state.json) |
 | Identity | Who or what is this, and what may it reach? | [identity.md](identity.md) | [identity.json](identity.json) |
+| Link | A connection stays open for days, and dies without a word. What was missed? | [link.md](link.md) | [link.json](link.json) |
+| Delivery | Something has to arrive, and nobody is watching. Did it? | [delivery.md](delivery.md) | [delivery.json](delivery.json) |
+| Service | Somebody else asks this program for something. Who may, how much, and what do they hear? | [service.md](service.md) | [service.json](service.json) |
 | Login | Someone has signed in, and that can end at any time. Is it still true? | [login.md](login.md) | [login.json](login.json) |
 | View | What does a person see before, during, and after all of that? | [view.md](view.md) | [view.json](view.json) |
 | CI | A change wants to reach people. What is proven first, and how long does everyone wait? | [ci.md](ci.md) | [ci.json](ci.json) |
@@ -36,6 +39,8 @@ A failure has the same shape everywhere, so that it can cross from a service to 
 | `cancelled` | The caller stopped it. | No |
 
 `peer` names the other side in words a person knows. `reason` holds the peer's own words, cut at 2,000 characters. `attempts` counts how often the call was tried.
+
+Inside one program a failure also remembers a wait that the peer named, and two things that decide what happens next: that a person was `denied`, and that the caller was too `busy` asking. They are not part of the JSON.
 
 ## Cases
 

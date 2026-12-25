@@ -37,6 +37,7 @@ func view(_ one: Case<ViewCase>) throws {
         case ("on", .number(let time)): shown.turnOn(until: moment(time))
         case ("value", .number(let value)): shown.settle(.success(value))
         case ("failure", .text(let reason)): shown.settle(.failure(Failure(.unavailable, reason)))
+        case ("denied", .text(let reason)): shown.settle(.failure(Failure(.refused, reason, isDenied: true)))
         case ("at", .number(let time)): shown.pass(to: moment(time))
         case ("off", .text(let reason)): shown.turnOff(reason)
         default: Issue.record("nobody knows the event \(name)")

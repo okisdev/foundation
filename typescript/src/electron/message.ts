@@ -13,12 +13,22 @@ export type Output<Call> = Call extends (input: never) => infer O ? Awaited<O> :
 /** Electron keeps nothing of an error but its message, so a failure crosses as data. */
 export type Reply =
   | { value: unknown }
-  | { failure: { kind: Kind; peer: string; reason: string; attempts: number; retryAfter?: number } };
+  | {
+      failure: {
+        kind: Kind;
+        peer: string;
+        reason: string;
+        attempts: number;
+        retryAfter?: number;
+        about?: "denied" | "busy";
+      };
+    };
 
 export function pack(error: unknown): Reply {
   const failure = Failure.from(error);
-  const { retryAfter } = failure;
-  return { failure: { ...failure.toJSON(), ...(retryAfter === undefined ? {} : { retryAfter }) } };
+  const { retryAfter, about } = failure;
+  const rest = { ...(retryAfter === undefined ? {} : { retryAfter }), ...(about ? { about } : {}) };
+  return { failure: { ...failure.toJSON(), ...rest } };
 }
 
 export function unpack(reply: Reply): unknown {

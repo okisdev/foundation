@@ -59,6 +59,8 @@ public final class Login<Provider: LoginProvider>: Sendable {
         var login: Credentials?
         /// What a refresh of that login brought back and the place did not take.
         var unsaved: Credentials?
+        /// A service refused the access token of that login.
+        var isRefused = false
         var refresh: Refresh?
     }
 
@@ -106,13 +108,31 @@ public final class Login<Provider: LoginProvider>: Sendable {
     /// The login with an access token that lasts, refreshed first when it is due, or nothing when nobody is signed in.
     ///
     /// An outage leaves the login in use until its access token ends, and is a failure after that. Only the provider ends a login.
-    public func current() async throws(Failure) -> Credentials? {
+    public func current() async throws(Failure) -> Credentials? { try await usable(insteadOf: nil) }
+
+    /// The login to use in place of one whose access token a service refused, although it had time left.
+    ///
+    /// It is refreshed first, unless that happened already. During an outage this fails, and so does ``current()``, because the refused token is of no use. Ask once for each refusal: a service that refuses the new token too refuses the person and not the token.
+    public func current(insteadOf refused: Credentials) async throws(Failure) -> Credentials? {
+        try await usable(insteadOf: refused)
+    }
+
+    private func usable(insteadOf refused: Credentials?) async throws(Failure) -> Credentials? {
+        // Only the first time, because what comes after that is another login.
+        var refused = refused
         while true {
-            switch try await named({ () async throws(Failure) in try await change { try $0.next(&$1) } }) {
+            let next = try await named { [refused] () async throws(Failure) in
+                try await change { me, held in
+                    if let refused, held.login == refused { held.isRefused = true }
+                    return try me.next(&held)
+                }
+            }
+            refused = nil
+            switch next {
             case .answer(let login): return login
             case .wait(let refresh):
-                // Its requests to the provider and a change of the place.
-                guard let outcome = await refresh.outcome.wait(within: within * 3) else { throw late() }
+                // Two requests to the provider at most, and a change of the place after each.
+                guard let outcome = await refresh.outcome.wait(within: within * 5) else { throw late() }
                 if case .answer(let answer) = outcome {
                     return try await named { () throws(Failure) in try answer.get() }
                 }
@@ -137,7 +157,7 @@ public final class Login<Provider: LoginProvider>: Sendable {
         let ended = Once<Failure?>()
         finish { ended.settle(await $0.signedOut()) }
         // The place, a refresh that is under way, and the provider.
-        guard let failure = await ended.wait(within: within * 4) else { throw late() }
+        guard let failure = await ended.wait(within: within * 6) else { throw late() }
         if let failure { throw failure.by(peer) }
     }
 
@@ -172,9 +192,11 @@ public final class Login<Provider: LoginProvider>: Sendable {
         _ step: @escaping @Sendable (Login, inout Held) throws -> Value
     ) -> Once<Result<Value, Failure>> {
         let done = Once<Result<Value, Failure>>()
+        count(1)
         Time.ticker.block(on: queue) { [self] in
             let result = Result { try held.withLock { try step(self, &$0) } }
             done.settle(result.mapError { Failure($0) })
+            count(-1)
         }
         return done
     }
@@ -208,7 +230,7 @@ public final class Login<Provider: LoginProvider>: Sendable {
     }
 
     private func isDue(_ held: Held) -> Bool {
-        held.unsaved != nil || held.login.map { provider.left($0) <= early } ?? false
+        held.unsaved != nil || held.isRefused || held.login.map { provider.left($0) <= early } ?? false
     }
 
     private func next(_ held: inout Held) throws -> Next {
@@ -224,14 +246,21 @@ public final class Login<Provider: LoginProvider>: Sendable {
 
     // MARK: Off the queue
 
-    /// Gets a new login for the one that is due, and keeps it.
-    private func outcome(of refresh: Refresh, _ login: Credentials, _ unsaved: Credentials?) async -> Outcome {
-        let refreshed: Result<Refreshed<Credentials>, Failure>
-        if let unsaved {
-            refreshed = .success(.login(unsaved))
-        } else {
-            refreshed = await ask { try await $0.refresh(login) }
-        }
+    /// Gets a new login for the one that is due, and keeps it. One that has already ended when it arrives is refreshed once more.
+    private func outcome(of refresh: Refresh, _ due: Credentials, _ unsaved: Credentials?) async -> Outcome {
+        if let unsaved { return await kept(.success(.login(unsaved)), refresh, due, isSaved: false, isLast: true)! }
+        let first = await ask { try await $0.refresh(due) }
+        if let end = await kept(first, refresh, due, isSaved: true, isLast: false) { return end }
+        guard case .success(.login(let ended)) = first else { return .replaced }
+        let second = await ask { try await $0.refresh(ended) }
+        return await kept(second, refresh, ended, isSaved: true, isLast: true)!
+    }
+
+    /// Keeps what a refresh of `login` brought back. Nothing means that it has ended already and is the one to refresh now, which happens only when this was not the last try.
+    private func kept(
+        _ refreshed: Result<Refreshed<Credentials>, Failure>, _ refresh: Refresh, _ login: Credentials, isSaved: Bool,
+        isLast: Bool
+    ) async -> Outcome? {
         let newest: Credentials? =
             switch refreshed {
             case .success(.login(let new)): new
@@ -239,7 +268,7 @@ public final class Login<Provider: LoginProvider>: Sendable {
             case .failure: login
             }
         // Without a deadline, because what came back must not be lost while the place is busy.
-        let kept = await begin { me, held throws -> Outcome in
+        let result = await begin { me, held throws -> Outcome? in
             guard held.refresh === refresh else { return .replaced }
             held.refresh = nil
             // Before the place has a chance to fail.
@@ -249,16 +278,21 @@ public final class Login<Provider: LoginProvider>: Sendable {
             case .success(.login(let new)):
                 try me.keep(new, &held)
                 // One from before can be due again by now.
-                return unsaved == nil ? .answer(.success(new)) : .replaced
+                if !isSaved { return .replaced }
+                if me.provider.left(new) > .zero { return .answer(.success(new)) }
+                if isLast { return .answer(.failure(Failure(.broken, "the login it gave had already ended"))) }
+                held.refresh = refresh
+                return nil
             case .success(.over):
                 try me.keep(nil, &held)
                 return .answer(.success(nil))
             case .failure(let failure):
-                return .answer(me.provider.left(login) > .zero ? .success(held.login) : .failure(failure))
+                let isUsable = !held.isRefused && me.provider.left(login) > .zero
+                return .answer(isUsable ? .success(held.login) : .failure(failure))
             }
         }.wait()
-        switch kept {
-        case .success(.replaced) where refresh.isSignedOut.withLock { $0 }:
+        switch result {
+        case .success(.replaced?) where refresh.isSignedOut.withLock { $0 }:
             guard let newest else { return .ended(nil) }
             return .ended(await end(newest))
         case .success(let outcome): return outcome

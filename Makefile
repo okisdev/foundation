@@ -3,11 +3,11 @@ SCRIPTS := $(addprefix typescript-,types lint test example-service test-window)
 ifeq ($(shell uname),Darwin)
 MAC := swift adoption-swift
 endif
-.PHONY: check consistency ci rust typescript typescript-build $(SCRIPTS) swift swift-phone adoption adoption-rust adoption-typescript adoption-swift phone dist format
+.PHONY: check consistency ci rust links typescript typescript-build $(SCRIPTS) swift swift-phone adoption adoption-rust adoption-typescript adoption-swift phone dist format
 
 # Everything that has to hold before a change is done, side by side.
 check:
-	$(MAKE) -j9 consistency ci rust typescript adoption $(MAC)
+	$(MAKE) -j9 consistency ci rust typescript links adoption $(MAC)
 
 # Every rule has a case, versions agree, and links lead somewhere.
 consistency:
@@ -20,11 +20,16 @@ ci:
 
 rust:
 	cd rust && cargo fmt --check
+	cd rust && cargo clippy --locked --all-targets --all-features -- -D warnings
 	cd rust && cargo clippy --locked --all-targets -- -D warnings
 	cd rust && cargo clippy --locked --no-default-features -- -D warnings
-	cd rust && cargo test --locked
-	cd rust && RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
+	cd rust && cargo test --locked --all-features
+	cd rust && RUSTDOCFLAGS="-D warnings" cargo doc --locked --all-features --no-deps
 	cd rust && cargo run --locked --quiet --example daemon
+
+# Programs of every language that this machine builds talk to each other.
+links: rust typescript-build $(filter swift,$(MAC))
+	node scripts/links.mjs
 
 typescript: $(SCRIPTS)
 

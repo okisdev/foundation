@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Network
 import Synchronization
@@ -6,7 +7,7 @@ import Testing
 @testable import Boundary
 
 /// A server that answers each request with the pieces that its path stands for, one every so often.
-private final class Server: Sendable {
+final class Server: Sendable {
     private let listener: NWListener
     let requests = Counter()
     let open = Counter()
@@ -65,7 +66,7 @@ private final class Server: Sendable {
     }
 }
 
-private func head(_ status: String, _ headers: String = "") -> String {
+func head(_ status: String, _ headers: String = "") -> String {
     // Without a type, the system holds an answer back until it has seen enough of it to guess one.
     "HTTP/1.1 \(status)\r\n\(headers)Content-Type: application/json\r\nConnection: close\r\n\r\n"
 }
@@ -171,4 +172,160 @@ private func head(_ status: String, _ headers: String = "") -> String {
     task.cancel()
     #expect(await outcome { try await task.value }.failure?.kind == .cancelled)
     #expect(try await server.isLeftAlone())
+}
+
+struct RedirectCase: Checked {
+    static let known: Set = ["redirects", "expect"]
+    static let parts: [String: any Checked.Type] = ["expect": Expect.self]
+    let redirects: String
+    let expect: Expect
+
+    struct Expect: Checked {
+        static let known: Set = ["answer", "failure", "reached"]
+        static let parts: [String: any Checked.Type] = ["failure": ExpectedFailure.self]
+        let answer: String?
+        let failure: ExpectedFailure?
+        let reached: Bool
+    }
+}
+
+@Test(arguments: try cases("call", "redirect", RedirectCase.self))
+func redirect(_ one: Case<RedirectCase>) async throws {
+    let given = one.fields
+    let other = try await Server { _, _ in ([head("200 OK"), "moved here"], .zero, true) }
+    let port = try #require(other.url("/").url?.port)
+    let server = try await Server { _, _ in
+        ([head("302 Found", "Location: http://elsewhere.localhost:\(port)/\r\n")], .zero, true)
+    }
+    let redirects = try #require(["follow": Redirects.follow, "refuse": .refuse][given.redirects])
+    let (answer, failure) = await outcome {
+        try await request(server.url("/"), within: .seconds(60), limit: 100, redirects: redirects).text()
+    }
+    #expect(answer == given.expect.answer)
+    expect(failure, given.expect.failure)
+    #expect((other.requests.value > 0) == given.expect.reached)
+}
+
+@Test func `a refusal says whether the person may not see it, or asked too often`() async throws {
+    let server = try await Server { path, _ in ([head("\(path.dropFirst()) No")], .zero, true) }
+    for (status, isDenied, isBusy) in [(401, true, false), (403, true, false), (404, false, false), (429, false, true)]
+    {
+        let failure = await outcome { try await request(server.url("/\(status)"), within: .seconds(60), limit: 9) }
+            .failure
+        #expect(failure?.isDenied == isDenied)
+        #expect(failure?.isBusy == isBusy)
+    }
+}
+
+@Test func `a failure never holds a secret of the request`() async throws {
+    var server: Server? = try await Server { _, _ in ([head("400 No")], .zero, true) }
+    let port = try #require(server?.url("/").url?.port)
+    var asked = URLRequest(url: try #require(URL(string: "http://user:hunter2@127.0.0.1:\(port)/")))
+    asked.setValue("hunter2\n", forHTTPHeaderField: "X-Key")
+    let request = asked
+    for isThere in [true, false] {
+        if !isThere { server = nil }
+        let failure = await outcome { try await Boundary.request(request, within: .seconds(60), limit: 9) }.failure
+        #expect(failure != nil)
+        #expect(!String(reflecting: failure).contains("hunter2"))
+    }
+}
+
+@Test func `the lines of an answer come as they are sent`() async throws {
+    let server = try await Server { path, _ in
+        path == "/no"
+            ? ([head("404 Not Found"), "no such log"], .zero, false)
+            : ([head("200 OK"), "one\nt", "wo\n", "three\n"], .milliseconds(20), path == "/ends")
+    }
+    var read: [String] = []
+    for try await line in requestLines(server.url("/ends"), quiet: .seconds(60), limit: 100) { read.append(line) }
+    #expect(read == ["one", "two", "three"])
+    read = []
+    let failure = await outcome {
+        for try await line in requestLines(server.url("/"), quiet: .milliseconds(500), limit: 100) { read.append(line) }
+    }.failure
+    #expect(read == ["one", "two", "three"])
+    #expect(failure == Failure(.timeout, "it was silent for 500 ms").by("127.0.0.1"))
+    for try await line in requestLines(server.url("/"), quiet: nil, limit: 100) where line == "two" { break }
+    let refused = await outcome {
+        for try await _ in requestLines(server.url("/no"), quiet: .seconds(60), limit: 100) {}
+    }.failure
+    #expect(refused?.kind == .refused)
+    #expect(refused?.reason.contains("no such log") == true)
+    #expect(try await server.isLeftAlone())
+}
+
+/// Sends 500 MB in lines of 100 kB as fast as the system takes them, which `NWConnection` does not tell.
+private func flood(_ sent: Counter) throws -> URLRequest {
+    let listener = socket(AF_INET, SOCK_STREAM, 0)
+    var address = sockaddr_in()
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_addr.s_addr = inet_addr("127.0.0.1")
+    var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+    let isOpen = withUnsafeMutablePointer(to: &address) { pointer in
+        pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in
+            bind(listener, address, size) == 0 && listen(listener, 1) == 0 && getsockname(listener, address, &size) == 0
+        }
+    }
+    guard listener >= 0, isOpen else { throw posix() }
+    Thread.detachNewThread {
+        let connection = accept(listener, nil, nil)
+        close(listener)
+        defer { close(connection) }
+        _ = fcntl(connection, F_SETNOSIGPIPE, 1)
+        var request = [UInt8](repeating: 0, count: 65_536)
+        _ = recv(connection, &request, request.count, 0)
+        let line = Array((String(repeating: "x", count: 99_999) + "\n").utf8)
+        for piece in [Array(head("200 OK").utf8)] + Array(repeating: line, count: 5000) {
+            var rest = piece[...]
+            while !rest.isEmpty {
+                let count = rest.withUnsafeBytes { send(connection, $0.baseAddress, $0.count, 0) }
+                guard count > 0 else { return }
+                rest = rest.dropFirst(count)
+            }
+            sent.add(1)
+        }
+    }
+    return URLRequest(url: try #require(URL(string: "http://127.0.0.1:\(UInt16(bigEndian: address.sin_port))/")))
+}
+
+@Test func `a server waits while nobody takes the lines`() async throws {
+    let sent = Counter()
+    for try await line in requestLines(try flood(sent), quiet: .seconds(60), limit: 100_000) {
+        #expect(line.utf8.count == 99_999)
+        // Time enough for all of it to arrive.
+        try await Task.sleep(for: .seconds(1))
+        #expect(sent.value < 2500, "\(sent.value)")
+        break
+    }
+}
+
+@Test func `a download arrives whole, or nothing changes`() async throws {
+    let content = String(repeating: "0123456789", count: 100_000)
+    let server = try await Server { path, _ in
+        switch path {
+        case "/whole": ([head("200 OK", "Content-Length: \(content.count)\r\n"), content], .zero, true)
+        case "/cut": ([head("200 OK", "Content-Length: 2000000\r\n"), content], .zero, true)
+        default: ([head("404 Not Found"), "no such file"], .zero, true)
+        }
+    }
+    let digest = SHA256.hash(data: Data(content.utf8)).map { String(format: "%02X", $0) }.joined()
+    try await withFolder { folder in
+        let url = folder.appending(path: "file")
+        @concurrent func load(_ path: String) async -> Failure? {
+            await outcome {
+                try await download(
+                    server.url(path), to: url, quiet: .seconds(60), limit: 1_000_000, sha256: digest)
+            }.failure
+        }
+        #expect(await load("/none")?.kind == .refused)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        #expect(await load("/whole") == nil)
+        #expect(await load("/cut")?.kind == .unavailable)
+        let (found, left) = (
+            try Data(contentsOf: url), try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        )
+        #expect(found == Data(content.utf8))
+        #expect(left == ["file"])
+    }
 }

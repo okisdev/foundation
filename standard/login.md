@@ -31,6 +31,16 @@ A sign-out that meets a refresh waits for it and ends the token it brought back.
 
 The save fails, and whoever asked hears about it. The next one who asks saves what the refresh brought back and does not spend the old token again.
 
+### login.6 A refused access token has ended
+
+A service can refuse an access token that still had time left, because the provider withdrew it or a clock is wrong. Whoever met the refusal names the login they used and gets the one in its place. When that login is still the one that is held, it is refreshed first, once for everyone. When it is not, its refusal says nothing about the new one.
+
+Until then the login counts as one whose access token has ended, so an outage is a failure and does not hand out the refused token again. The refusal of a service does not end the login. Only the provider does.
+
+### login.7 A login that is handed out has time left
+
+A refresh can bring back an access token that has already ended: a provider repeats an earlier answer, or something on the way kept one. That login is stored, because its refresh token is the newest one, and it is refreshed once more. When that does not help either, the call fails as `broken`, and the login stays.
+
 ## Cases
 
 `keep` holds one login and does something with it at certain times. A login has the name of its refresh token.
@@ -40,8 +50,8 @@ The save fails, and whoever asked hears about it. The next one who asks saves wh
 | `stored` | The login at the start, or `null`. `lasts` is the time its access token has left. |
 | `early` | A login with less time left than this is refreshed. |
 | `within` | How long one request to the provider may take. |
-| `provider` | What the provider does with each refresh. The last one repeats. `after` delays it. `grants` is the new login, `over` says that the login has ended, `refuses` that this request was wrong, `away` that it cannot answer now, `page` answers with something that is not from the provider, and `hang` never answers. |
+| `provider` | What the provider does with each refresh. The last one repeats. `after` delays it. `grants` is the new login, which `lasts` 0 when its access token has already ended, `over` says that the login has ended, `refuses` that this request was wrong, `away` that it cannot answer now, `page` answers with something that is not from the provider, and `hang` never answers. |
 | `endFails` | The provider cannot be told that a login ends. |
 | `saveFails` | How many of the first changes to the stored login fail. |
-| `do` | What happens, `at` which time: `ask` for the login, `signIn` with a new one, `signOut`, `look` at what is stored, or another process stores a login, `elsewhere`. With `leaves`, whoever did it stops waiting after that time. |
-| `expect` | `answers` has one entry for each thing that was done: the name of the login or `null` as `login`, or a `failure`, where `peer` is the name of the other side. An `ask` and a `look` answer with a login, and one who left has only `left`. `took` is the least and the most time. `stored` is the login at the end, `spent` are the tokens that were spent, in order, and `ended` those that were ended at the provider. |
+| `do` | What happens, `at` which time: `ask` for the login, ask for one `insteadOf` the login with that name because a service refused it, `signIn` with a new one, `signOut`, `look` at what is stored, or another process stores a login, `elsewhere`. With `leaves`, whoever did it stops waiting after that time. |
+| `expect` | `answers` has one entry for each thing that was done: the name of the login or `null` as `login`, or a `failure`, where `peer` is the name of the other side. An `ask`, an `insteadOf` and a `look` answer with a login, and one who left has only `left`. `took` is the least and the most time. `stored` is the login at the end, `spent` are the tokens that were spent, in order, and `ended` those that were ended at the provider. |

@@ -41,11 +41,12 @@ struct KeepCase: Checked {
     }
 
     struct Action: Checked {
-        static let known: Set = ["at", "leaves", "ask", "signIn", "signOut", "look", "elsewhere"]
+        static let known: Set = ["at", "leaves", "ask", "insteadOf", "signIn", "signOut", "look", "elsewhere"]
         static let parts: [String: any Checked.Type] = ["signIn": Token.self, "elsewhere": Token.self]
         let at: Int
         let leaves: Int?
         let ask: Bool?
+        let insteadOf: String?
         let signIn: Token?
         let signOut: Bool?
         let look: Bool?
@@ -149,9 +150,22 @@ func keep(_ one: Case<KeepCase>) async throws {
         let login = try await Login(
             "provider", provider, in: slot, within: .milliseconds(given.within), early: .milliseconds(given.early))
 
+        // Every login that somebody can have used so far.
+        let known = Mutex(given.stored.map { [$0] } ?? [])
+
         @concurrent func run(_ action: KeepCase.Action) async throws -> String? {
             if action.look == true { return try slot.login }
-            if action.ask == true { return try await login.current()?.name }
+            if action.ask == true || action.insteadOf != nil {
+                let used = known.withLock { $0.first { $0.name == action.insteadOf } }
+                let answer =
+                    if action.ask == true {
+                        try await login.current()
+                    } else {
+                        try await login.current(insteadOf: #require(used))
+                    }
+                if let answer { known.withLock { $0.append(answer) } }
+                return answer?.name
+            }
             if let other = action.elsewhere {
                 try slot.store(other.from(clock.now))
             } else if let new = action.signIn {
@@ -225,6 +239,22 @@ private let lasting = Token(name: "a", lasts: .max / 2)
     await closing.value
     #expect(try slot.slot.login == nil)
     #expect(provider.ended.withLock { $0 } == ["a"])
+}
+
+@Test func `closing waits for a sign-in that has begun`() async throws {
+    let slot = SlowSlot(try MemorySlot(nil))
+    let login = try await Login("provider", Provider([]), in: slot, within: .milliseconds(100), early: .zero)
+    #expect(await outcome { try await login.signIn(lasting) }.failure?.kind == .timeout)
+    let isClosed = Mutex(false)
+    let closing = Task {
+        await login.close()
+        isClosed.withLock { $0 = true }
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(!isClosed.withLock { $0 })
+    slot.gate.signal()
+    await closing.value
+    #expect(try slot.slot.login == "a")
 }
 
 @Test func `a refresh that ends while the place is busy is not lost`() async throws {

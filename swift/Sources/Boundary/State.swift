@@ -63,6 +63,9 @@ public final class Store<Value: Stored>: Sendable, Observable {
     }
 
     private let slot: any Slot
+    /// Taken for as long as something is saved or read again.
+    private let saving = Mutex(())
+    /// Taken only for a moment, so that nobody who shows the value waits for the disk.
     private let held: Mutex<Held>
     private let registrar = ObservationRegistrar()
 
@@ -99,14 +102,17 @@ public final class Store<Value: Stored>: Sendable, Observable {
     /// It is refused when another program stored something in the meantime. Open the place again to see what.
     public func set(_ value: Value) throws(Failure) { try update { $0 = value } }
 
-    /// Saves what `change` makes of the value that the save before it left, so that of two changes at once none is lost.
+    /// Saves what `change` makes of the value that the save before it left, so that of two changes at once none is lost. `change` can read the store, and cannot save anything in it.
     public func update(_ change: (inout Value) throws -> Void) throws(Failure) {
         do {
             // Told outside of the lock, because whoever hears it reads the value.
-            let isNews = try held.withLock { held in
-                var value = held.value
+            let isNews = try saving.withLock { _ in
+                let before = held.withLock { $0 }
+                var value = before.value
                 try change(&value)
-                return try save(value, in: &held)
+                guard let saved = try save(value, after: before) else { return false }
+                held.withLock { $0 = saved }
+                return before.value != value
             }
             if isNews { registrar.withMutation(of: self, keyPath: \.value) {} }
         } catch {
@@ -114,29 +120,28 @@ public final class Store<Value: Stored>: Sendable, Observable {
         }
     }
 
-    private func save(_ value: Value, in held: inout Held) throws -> Bool {
+    /// Returns what is held now, or nothing when the value was there already.
+    private func save(_ value: Value, after held: Held) throws -> Held? {
         let now = try slot.read()
         if let now, now != held.seen { throw Failure(.refused, "another program stored something else") }
-        if now != nil, held.isCurrent, held.value == value { return false }
+        if now != nil, held.isCurrent, held.value == value { return nil }
         let data = try Self.encode(value)
         guard case let (again, true)? = try Self.decode(data), again == value else {
             throw Failure(.refused, "the value would not read back the same")
         }
         try slot.write(data)
-        let isNews = held.value != value
-        held.value = value
-        held.seen = data
-        held.isCurrent = true
-        return isNews
+        return Held(value: value, seen: data, isCurrent: true, setAside: held.setAside)
     }
 
     /// Reads the place again, for a value that other processes change too.
     func reload(initial: Value) throws {
-        try held.withLock { held in
+        try saving.withLock { _ in
             var opened = try Self.open(slot, initial)
-            // Nobody may have told the person yet.
-            opened.setAside = opened.setAside ?? held.setAside
-            held = opened
+            held.withLock { held in
+                // Nobody may have told the person yet.
+                opened.setAside = opened.setAside ?? held.setAside
+                held = opened
+            }
         }
     }
 
@@ -263,7 +268,7 @@ public struct FileSlot: Slot {
         return try handle.readToEnd() ?? Data()
     }
 
-    public func write(_ data: Data) throws { try replace(path, with: data) }
+    public func write(_ data: Data) throws { try replace(path, with: data, keepsMode: false) }
 
     public func setAside() throws -> String {
         let target = try behind(path)
@@ -283,39 +288,103 @@ func freeName(for name: String, isTaken: (String) throws -> Bool) rethrows -> St
     return "\(name).unreadable-\(number)"
 }
 
-/// Replaces a file completely or not at all, for a format that is not a ``Store``. Only its owner can read it.
+/// Replaces a file completely or not at all, for a format that is not a ``Store``. It keeps the permissions it had, and a new one can be read by its owner only.
 ///
 /// The bytes go to a new file beside it, reach the disk, and take its name.
 public func replace(_ url: URL, with data: Data) throws(Failure) {
     let path = url.path(percentEncoded: false)
-    do { try replace(path, with: data) } catch { throw Failure(error).by(path) }
+    do { try replace(path, with: data, keepsMode: true) } catch { throw Failure(error).by(path) }
 }
 
-private func replace(_ path: String, with data: Data) throws {
-    let target = try behind(path)
-    let folder = (target as NSString).deletingLastPathComponent
-    try FileManager.default.createDirectory(
-        atPath: folder.isEmpty ? "." : folder, withIntermediateDirectories: true,
-        attributes: [.posixPermissions: 0o700])
-    let next = "\(target).\(UUID().uuidString).new"
-    // It must not exist, so that this never writes into a file of somebody else.
-    let file = open(next, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
-    guard file >= 0 else { throw posix() }
-    do {
-        defer { close(file) }
-        try FileHandle(fileDescriptor: file).write(contentsOf: data)
+private func replace(_ path: String, with data: Data, keepsMode: Bool) throws {
+    let file = try NewFile(for: path, keepsMode: keepsMode)
+    try file.write(data)
+    try file.takeName()
+}
+
+/// A file beside the one whose place it will take. Unless it took its name, nothing is left of it.
+final class NewFile {
+    private let target: String
+    private let next: String
+    private let file: Int32
+    private var hasName = false
+
+    init(for path: String, keepsMode: Bool) throws {
+        target = try behind(path)
+        let folder = Self.folder(of: target)
+        try FileManager.default.createDirectory(
+            atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        next = "\(target).\(UUID().uuidString).new"
+        // It must not exist, so that this never writes into a file of somebody else.
+        file = open(next, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard file >= 0 else { throw posix() }
+        var old = stat()
+        if keepsMode, stat(target, &old) == 0 {
+            guard fchmod(file, old.st_mode & 0o777) == 0 else { throw posix() }
+        }
+    }
+
+    deinit {
+        guard file >= 0 else { return }
+        close(file)
+        if !hasName { unlink(next) }
+    }
+
+    private static func folder(of path: String) -> String {
+        let folder = (path as NSString).deletingLastPathComponent
+        return folder.isEmpty ? "." : folder
+    }
+
+    func write(_ data: Data) throws { try FileHandle(fileDescriptor: file).write(contentsOf: data) }
+
+    /// Brings the content to the disk, and puts it in the place of the old one.
+    func takeName() throws {
         // `fsync` alone leaves the bytes in the memory of the disk.
         guard fcntl(file, F_FULLFSYNC) == 0 || fsync(file) == 0 else { throw posix() }
         guard rename(next, target) == 0 else { throw posix() }
-    } catch {
-        unlink(next)
-        throw error
+        hasName = true
+        // From here on the new content is in place. Without this, a lost battery can bring the old one back, whole.
+        let entry = open(Self.folder(of: target), O_RDONLY | O_CLOEXEC)
+        if entry >= 0 {
+            fsync(entry)
+            close(entry)
+        }
     }
-    // From here on the new content is in place. Without this, a lost battery can bring the old one back, whole.
-    let entry = open(folder.isEmpty ? "." : folder, O_RDONLY | O_CLOEXEC)
-    if entry >= 0 {
-        fsync(entry)
-        close(entry)
+}
+
+/// Brings a database forward, one version at a time. A newer one than this program knows is refused and left alone.
+///
+/// ```swift
+/// try await bringForward("the library", to: 3, version: { try db.userVersion() }) { version in
+///     try db.transaction { try steps[version]!(db); try db.setUserVersion(version) }
+/// }
+/// ```
+///
+/// - Parameters:
+///   - newest: The newest version that this program knows.
+///   - version: Reads the version of the database, which is 0 for a new one. It is read again before each step, because another process may do the same ones.
+///   - step: Brings the database to this version and saves the number, both in one transaction.
+public func bringForward(
+    _ peer: String, to newest: Int, version: () async throws -> Int, step: (_ version: Int) async throws -> Void
+) async throws(Failure) {
+    do {
+        var found = try await version()
+        while found < newest {
+            let next = found + 1
+            var failure: Failure?
+            do { try await step(next) } catch { failure = Failure(error) }
+            let now = try await version()
+            // A step can fail because another process has done it.
+            guard now > found else {
+                throw failure ?? Failure(.broken, "the step to version \(next) did not save its number")
+            }
+            found = now
+        }
+        if found > newest {
+            throw Failure(.refused, "it has version \(found), and this program knows up to version \(newest)")
+        }
+    } catch {
+        throw Failure(error).by(peer)
     }
 }
 

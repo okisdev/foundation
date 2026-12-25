@@ -46,7 +46,6 @@ export interface Expect {
   attempts?: number;
   took?: [number, number];
   stopped?: boolean;
-  leavesNothing?: boolean;
 }
 
 const STEP = [

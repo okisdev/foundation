@@ -11,6 +11,7 @@ interface Event {
   on?: number;
   value?: number;
   failure?: string;
+  denied?: string;
   at?: number;
   off?: string;
 }
@@ -23,12 +24,14 @@ interface ViewCase {
 }
 
 function apply(shown: View<number>, event: Event): View<number> {
-  only(event, ["load", "on", "value", "failure", "at", "off"]);
+  only(event, ["load", "on", "value", "failure", "denied", "at", "off"]);
   if (event.load !== undefined) return view.load(shown, event.load);
   if (event.on !== undefined) return view.on(shown, event.on);
   if (event.value !== undefined) return view.settle(shown, { value: event.value });
   if (event.failure !== undefined)
     return view.settle(shown, { failure: new Failure("unavailable", event.failure) });
+  if (event.denied !== undefined)
+    return view.settle(shown, { failure: new Failure("refused", event.denied, { about: "denied" }) });
   if (event.at !== undefined) return view.at(shown, event.at);
   return view.off(event.off!);
 }

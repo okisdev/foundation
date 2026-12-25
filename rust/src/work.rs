@@ -20,7 +20,10 @@ use crate::{Call, Failure, Kind, backoff};
 
 const RESTARTS: u32 = 5;
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
-const RECOVERED: Duration = Duration::from_secs(60);
+/// A run that lasts this long makes the next wait a short one again.
+const STEADY: Duration = Duration::from_secs(60);
+/// A run that lasts this long starts the count of restarts again.
+const RECOVERED: Duration = Duration::from_secs(600);
 /// How long a run that was cut off gets to reach its next `await`, and one that has to rest gets to end.
 const LAST_STEP: Duration = Duration::from_secs(1);
 /// How often a run is looked at within the silence its owner accepts. A look that comes late by more than the time between two means that the whole program stood still.
@@ -356,6 +359,7 @@ async fn supervise<F, R>(
     } = work;
     let mut needs = Needs(needs);
     let mut restarts = 0;
+    let mut waits = 0;
     loop {
         // Counted first, so that a gap that begins right after this is not missed.
         let gaps = needs.gaps();
@@ -371,7 +375,7 @@ async fn supervise<F, R>(
                 }
                 () = needs.other_than(&reason) => {}
             }
-            restarts = 0;
+            (restarts, waits) = (0, 0);
             continue;
         }
         status.send_replace(Status::Running { restarts });
@@ -400,12 +404,16 @@ async fn supervise<F, R>(
                 return;
             }
             End::Rests => {
-                restarts = 0;
+                (restarts, waits) = (0, 0);
                 continue;
             }
             End::Failed(reason) => reason,
         };
-        if signs.borrow().duration_since(started) >= RECOVERED {
+        let lasted = signs.borrow().duration_since(started);
+        if lasted >= STEADY {
+            waits = 0;
+        }
+        if lasted >= RECOVERED {
             restarts = 0;
         }
         let gave_up = restarts >= most;
@@ -415,11 +423,12 @@ async fn supervise<F, R>(
             Status::Waiting { restarts, reason }
         });
         restarts += 1;
+        waits += 1;
         let again = async {
             if gave_up {
                 pending::<()>().await;
             }
-            sleep(backoff::wait(restarts, LONGEST_WAIT)).await;
+            sleep(backoff::wait(waits, LONGEST_WAIT)).await;
         };
         tokio::select! {
             biased;
@@ -429,7 +438,7 @@ async fn supervise<F, R>(
                 }
                 return;
             }
-            () = needs.gap_after(gaps) => restarts = 0,
+            () = needs.gap_after(gaps) => (restarts, waits) = (0, 0),
             () = again => {}
         }
     }
@@ -517,7 +526,7 @@ fn end_of(ended: Result<Result<(), Failure>, JoinError>) -> End {
     }
 }
 
-fn words(panic: &(dyn Any + Send)) -> String {
+pub(crate) fn words(panic: &(dyn Any + Send)) -> String {
     panic
         .downcast_ref::<String>()
         .cloned()

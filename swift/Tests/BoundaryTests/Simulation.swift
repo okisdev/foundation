@@ -8,6 +8,8 @@ import Testing
 final class Simulation: TaskExecutor, Ticker {
     private struct State {
         var now = Duration.zero
+        /// How far somebody has moved the clock on the wall.
+        var shift = Duration.zero
         var jobs: [UnownedJob] = []
         var sleepers: [(wake: Duration, id: Int, continuation: CheckedContinuation<Bool, Never>)] = []
         var lastID = 0
@@ -16,6 +18,7 @@ final class Simulation: TaskExecutor, Ticker {
     private let state = Mutex(State())
 
     var now: Duration { state.withLock { $0.now } }
+    var date: Int64 { state.withLock { ($0.now + $0.shift).milliseconds } }
     var executor: (any TaskExecutor)? { self }
 
     func enqueue(_ job: consuming ExecutorJob) {
@@ -51,13 +54,21 @@ final class Simulation: TaskExecutor, Ticker {
 
     func sleep(until moment: Duration) async throws { try await sleep(moment - now) }
 
+    /// Sets the clock on the wall forward, or back.
+    func shift(_ time: Duration) { state.withLock { $0.shift += time } }
+
     /// The whole program stands still for this long.
     func freeze(_ time: Duration) { state.withLock { $0.now += time } }
+
+    /// A few at a time. All of them at once would take the processor away from the tests that run in real time.
+    private static let turns = Turns(2)
 
     /// Runs the body, and fails when everything waits for something that never comes.
     static func run<Result: Sendable>(
         _ body: @escaping @concurrent @Sendable (Simulation) async throws -> Result
     ) async throws -> Result {
+        await turns.begin()
+        defer { turns.end() }
         let simulation = Simulation()
         let result = Once<Swift.Result<Result, any Error>>()
         Time.$ticker.withValue(simulation) {
@@ -92,5 +103,36 @@ final class Simulation: TaskExecutor, Ticker {
         }
         sleeper?.continuation.resume(returning: true)
         return sleeper != nil
+    }
+}
+
+/// Lets a few through at a time.
+final class Turns: Sendable {
+    private let state: Mutex<(free: Int, waiting: [Once<Void>])>
+
+    init(_ free: Int) { state = Mutex((free, [])) }
+
+    func begin() async {
+        let turn = Once<Void>()
+        state.withLock { state in
+            if state.free > 0 {
+                state.free -= 1
+                turn.settle(())
+            } else {
+                state.waiting.append(turn)
+            }
+        }
+        await turn.wait()
+    }
+
+    func end() {
+        let next = state.withLock { state -> Once<Void>? in
+            if state.waiting.isEmpty {
+                state.free += 1
+                return nil
+            }
+            return state.waiting.removeFirst()
+        }
+        next?.settle(())
     }
 }

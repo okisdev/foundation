@@ -51,7 +51,7 @@ final class Once<Value: Sendable>: Sendable {
     }
 
     /// Something can be waited for again and again and never come, so whoever stops waiting takes its closure away.
-    private func forget(_ id: Int?) {
+    func forget(_ id: Int?) {
         state.withLock { state in
             guard let id, case .waiting(var waiting, let next) = state else { return }
             waiting[id] = nil

@@ -120,6 +120,8 @@ struct Held<L> {
     login: Option<L>,
     /// What a refresh of that login brought back and the place did not take.
     unsaved: Option<L>,
+    /// A service refused the access token of that login.
+    is_refused: bool,
     refresh: Option<Refresh<L>>,
 }
 
@@ -132,6 +134,7 @@ impl<L: PartialEq + 'static> Held<L> {
         }
         self.login = found;
         self.unsaved = None;
+        self.is_refused = false;
         self.refresh = None;
         Ok(true)
     }
@@ -140,6 +143,7 @@ impl<L: PartialEq + 'static> Held<L> {
         self.place.write(login.as_ref())?;
         self.login = login;
         self.unsaved = None;
+        self.is_refused = false;
         // Whatever is under way was made for the login before this one.
         self.refresh = None;
         Ok(())
@@ -186,6 +190,8 @@ enum Outcome<L> {
     Answer(Result<Option<L>, Failure>),
     /// Another login took its place, so ask again.
     Replaced,
+    /// The new login is stored, and its access token has already ended.
+    Expired,
     /// The code of the app panicked.
     Crashed,
     /// The person signed out meanwhile, and this is what the provider said to that.
@@ -213,6 +219,7 @@ impl<P: Provider> Login<P> {
                 place: Box::new(place),
                 login: None,
                 unsaved: None,
+                is_refused: false,
                 refresh: None,
             })),
             running: watch::Sender::new(0),
@@ -229,9 +236,28 @@ impl<P: Provider> Login<P> {
     ///
     /// An outage leaves the login in use until its access token ends, and is a failure after that. Only the provider ends a login.
     pub async fn current(&self) -> Result<Option<P::Login>, Failure> {
+        self.usable(None).await
+    }
+
+    /// The login to use in place of one whose access token a service refused, although it had time left.
+    ///
+    /// It is refreshed first, unless that happened already. During an outage this fails, and so does [`Login::current`], because the refused token is of no use. Ask once for each refusal: a service that refuses the new token too refuses the person and not the token.
+    pub async fn instead_of(&self, refused: &P::Login) -> Result<Option<P::Login>, Failure> {
+        self.usable(Some(refused.clone())).await
+    }
+
+    async fn usable(&self, mut refused: Option<P::Login>) -> Result<Option<P::Login>, Failure> {
+        let mut was_expired = false;
         loop {
             let inner = Arc::clone(&self.0);
-            let next = self.0.change(move |held| inner.next(held));
+            // Only the first time, because what comes after that is another login.
+            let refused = refused.take();
+            let next = self.0.change(move |held| {
+                if refused.is_some() && refused == held.login {
+                    held.is_refused = true;
+                }
+                inner.next(held)
+            });
             let refresh = match next.await.map_err(|failure| self.0.name(failure))? {
                 Next::Answer(login) => return Ok(login),
                 Next::Wait(refresh) => refresh,
@@ -239,6 +265,11 @@ impl<P: Provider> Login<P> {
             match refresh.outcome(self.0.limits.within).await {
                 Outcome::Answer(answer) => return answer.map_err(|failure| self.0.name(failure)),
                 Outcome::Crashed => return Err(self.0.name(crashed())),
+                Outcome::Expired if was_expired => {
+                    let reason = "the access token that a refresh brought back has already ended";
+                    return Err(self.0.name(Failure::broken(reason)));
+                }
+                Outcome::Expired => was_expired = true,
                 Outcome::Replaced | Outcome::Ended(_) => {}
             }
         }
@@ -246,7 +277,10 @@ impl<P: Provider> Login<P> {
 
     /// Stores the login of a person who has just signed in, in place of the one before.
     pub async fn sign_in(&self, login: P::Login) -> Result<(), Failure> {
+        let running = Running::new(Arc::clone(&self.0));
         let stored = self.0.change(move |held| {
+            // It goes on when nobody waits for it any more.
+            let _running = running;
             held.look()?;
             held.write(Some(login))
         });
@@ -302,7 +336,7 @@ impl<P: Provider> Inner<P> {
 
     fn is_due(&self, held: &Held<P::Login>) -> bool {
         let is_short = |login| self.provider.left(login) <= self.limits.early;
-        held.unsaved.is_some() || held.login.as_ref().is_some_and(is_short)
+        held.unsaved.is_some() || held.is_refused || held.login.as_ref().is_some_and(is_short)
     }
 
     fn next(self: Arc<Self>, held: &mut Held<P::Login>) -> Result<Next<P::Login>, Failure> {
@@ -350,6 +384,8 @@ impl<P: Provider> Inner<P> {
             Err(_) => Some(login.clone()),
         };
         let lasts = refreshed.is_err() && !self.provider.left(&login).is_zero();
+        let is_expired =
+            matches!(&refreshed, Ok(Refreshed::Login(new)) if self.provider.left(new).is_zero());
         let receiver = this.subscribe();
         let kept = self
             .change_in_turn(move |held| {
@@ -369,11 +405,12 @@ impl<P: Provider> Inner<P> {
                     Ok(Refreshed::Login(new)) => match held.write(Some(new.clone())) {
                         // It can be due again by now.
                         Ok(()) if was_unsaved => Outcome::Replaced,
+                        Ok(()) if is_expired => Outcome::Expired,
                         Ok(()) => Outcome::Answer(Ok(Some(new))),
                         Err(failure) => Outcome::Answer(Err(failure)),
                     },
                     Ok(Refreshed::Over) => Outcome::Answer(held.write(None).map(|()| None)),
-                    Err(_) if lasts => Outcome::Answer(Ok(held.login.clone())),
+                    Err(_) if lasts && !held.is_refused => Outcome::Answer(Ok(held.login.clone())),
                     Err(failure) => Outcome::Answer(Err(failure)),
                 })
             })
@@ -409,7 +446,7 @@ impl<P: Provider> Inner<P> {
             match refresh.outcome(self.limits.within).await {
                 Outcome::Ended(ended) => return ended,
                 Outcome::Answer(answer) => return answer.map(|_| ()),
-                Outcome::Replaced => return Ok(()),
+                Outcome::Replaced | Outcome::Expired => return Ok(()),
                 Outcome::Crashed => {}
             }
         }

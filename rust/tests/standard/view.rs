@@ -23,6 +23,7 @@ enum Event {
     On(u64),
     Value(i64),
     Failure(String),
+    Denied(String),
     At(u64),
     Off(String),
 }
@@ -39,6 +40,7 @@ fn views() {
                 Event::On(until) => view.on(until),
                 Event::Value(value) => view.settle(Ok(value)),
                 Event::Failure(reason) => view.settle(Err(Failure::unavailable(reason))),
+                Event::Denied(reason) => view.settle(Err(Failure::denied(reason))),
                 Event::At(now) => view.at(now),
                 Event::Off(reason) => View::off(reason),
             });

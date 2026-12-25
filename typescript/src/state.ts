@@ -328,3 +328,39 @@ async function reconcile<T>(wanted: ReadonlyMap<string, T>, world: World<T>): Pr
   }
   return pending;
 }
+
+/** A database that keeps its version inside. */
+export interface Versions {
+  /** The version it has now, 0 for a new one. */
+  version(): Promise<number>;
+  /** Brings it to the version after the one it has, and saves that number in the same transaction. */
+  step(to: number): Promise<void>;
+}
+
+/**
+ * Brings a database forward to the `newest` version, one step at a time. One of a newer version is refused and left alone.
+ *
+ * Another process may do the same at the same time. Its steps count, and a step that fails because of them is no failure.
+ */
+export async function bringForward(peer: string, newest: number, database: Versions): Promise<void> {
+  try {
+    let version = await database.version();
+    while (version < newest) {
+      const to = version + 1;
+      const failure = await database.step(to).then(
+        () => undefined,
+        (error: unknown) => Failure.from(error),
+      );
+      version = await database.version();
+      if (version < to) {
+        throw failure ?? new Failure("broken", `the step to version ${to} did not save its number`);
+      }
+    }
+    if (version > newest) {
+      const reads = `this program reads up to version ${newest}`;
+      throw new Failure("refused", `it has version ${version}, and ${reads}`);
+    }
+  } catch (error) {
+    throw Failure.from(error).by(peer, 1);
+  }
+}

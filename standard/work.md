@@ -11,8 +11,8 @@ Nothing runs detached. The owner holds a handle, and letting go of the handle en
 ### work.2 Work that dies is started again, and says so when it cannot be
 
 - The first wait is 100 ms and doubles up to 30 s, with the same randomness as [call.3](call.md).
-- After 5 restarts in a row, unless the owner sets another number, the work is `failed` and stays that way with its last reason. A run that lasts one minute, up to its last sign of life, counts as recovered and starts the count again.
-- Work that only follows something that can be away for hours, such as a server, is allowed any number. It waits up to 30 s between two tries, and says all the while what stands in its way.
+- After 5 restarts in a row, unless the owner sets another number, the work is `failed` and stays that way with its last reason. A run that lasts one minute, up to its last sign of life, makes the next wait a short one again. Only a run of ten minutes counts as recovered and starts the count again, because work that dies every two minutes is broken, however well it starts.
+- Work that only follows something that can be away for hours, such as a server, is allowed any number. It waits up to 30 s between two tries, and says all the while what stands in its way. The connection itself is a [link](link.md).
 - A crash counts like a returned failure. It never takes the owner down and never goes unseen.
 
 ### work.3 Running is not the same as working
