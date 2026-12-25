@@ -125,16 +125,17 @@ func call(_ one: Case<CallCase>) async throws {
 }
 
 @Test func `an operation that ignores its cancellation does not hold up its caller`() async throws {
-    let started = ContinuousClock.now
-    let (_, failure) = await outcome {
-        try await Boundary.call("disk", within: .milliseconds(50)) { _ in
-            await withCheckedContinuation { continuation in
-                DispatchQueue.global().asyncAfter(deadline: .now() + 60) { continuation.resume() }
-            }
-        }
+    let (failure, took) = try await Simulation.run { clock in
+        let answer = Once<Void>()
+        defer { answer.settle(()) }
+        let started = clock.now
+        let failure = await outcome {
+            try await Boundary.call("disk", within: .milliseconds(50)) { _ in await answer.wait() }
+        }.failure
+        return (failure, clock.now - started)
     }
     #expect(failure?.kind == .timeout)
-    #expect(started.duration(to: .now) < .seconds(30))
+    #expect(took == .milliseconds(50))
 }
 
 @Test func `an answer that kept its thread past the deadline is late`() async {

@@ -48,6 +48,7 @@ swift:
 # The same cases on an iOS simulator, the one that runs already or the first iPhone there is. It is not quiet, because that hides why a test failed.
 swift-phone:
 	id=$$(xcrun simctl list devices available | grep -E 'iPhone.*\(' | sort -t '(' -k 3,3 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' | head -1) && \
+		xcrun simctl bootstatus "$$id" -b && \
 		xcodebuild -scheme foundation-Package -destination "id=$$id" test
 
 # A new app can use what is shipped, and its lint finds a way around a boundary.

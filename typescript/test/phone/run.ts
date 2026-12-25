@@ -111,6 +111,7 @@ function checkReport({ error, failures, echo, stored, aside, worker }: Report): 
 const folders = new Latest<View<string[]>>({ state: "ready", value: ["music"] });
 const seen: string[] = [];
 const waiting = new Set<ServerResponse>();
+let lastWaited = 0;
 let report: Report | undefined;
 
 const server = createServer(async (incoming, response) => {
@@ -125,6 +126,7 @@ const server = createServer(async (incoming, response) => {
     const over = new AbortController();
     response.on("close", () => {
       waiting.delete(response);
+      lastWaited = performance.now();
       over.abort();
     });
     const within = 10_000;
@@ -224,7 +226,9 @@ try {
 
   await until("it follows the folders", minutes(1), () => waiting.size === 1);
   await simctl("launch", udid, "com.apple.Preferences");
-  await until("in the background it hangs up", minutes(1), () => waiting.size === 0);
+  // Between two questions nobody waits either, but only for a moment.
+  const hasHungUp = () => waiting.size === 0 && performance.now() - lastWaited > 5000;
+  await until("in the background it hangs up", minutes(1), hasHungUp);
   const asked = seen.length;
   folders.set({ state: "ready", value: ["music", "photos"] });
   await delay(3000);
