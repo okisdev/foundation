@@ -68,7 +68,7 @@ A service that receives a token checks it with `accept` and a verifier, such as 
 .package(url: "https://github.com/okisdev/foundation", exact: "0.0.3")
 ```
 
-The product and the module are called `Boundary`, because `Foundation` belongs to Apple. It supports macOS 15, iOS 18, and watchOS 11, and needs Swift 6.2. For the same reason a view is called `Shown`: SwiftUI has a `View`.
+The product and the module are called `Boundary`, because `Foundation` belongs to Apple. It supports macOS 15, iOS 18, and watchOS 11, and needs Swift 6.3. For the same reason a view is called `Shown`: SwiftUI has a `View`.
 
 - A `Store` keeps its value in a `FileSlot`, a `DefaultsSlot`, or a `KeychainSlot`, and a view of SwiftUI that reads it is drawn again when it changes.
 - A `Login` needs a `LoginProvider` of the app and one of those slots. Call its `close` before the process ends.

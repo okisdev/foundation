@@ -16,7 +16,7 @@ jobs:
     uses: ./.github/workflows/check.yml
     with:
       minutes: 15
-      # Swift 6.2 came with macOS 26.
+      # The oldest Swift that the package supports, 6.3, is the one of this machine.
       machines: '{ "linux": "ubuntu-24.04", "macos": "macos-26" }'
       first: |
         [

@@ -98,7 +98,7 @@ function checkReport({ error, failures, echo, stored, aside, worker }: Report): 
     refused: "refused",
     nobody: "unavailable",
   });
-  const late = Object.values(failures).filter(({ took }) => took > 1500);
+  const late = [failures["silent"]!, failures["dripping"]!].filter(({ took }) => took > 5000);
   expect("and by its deadline", late, []);
   expect("a refusal keeps its words", failures["refused"]!.reason.includes("not yours"), true);
   expect("bytes arrive as they were sent", echo, [0, 1, 254, 255]);

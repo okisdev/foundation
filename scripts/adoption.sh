@@ -155,7 +155,7 @@ swift() {
   mkdir -p "$app/Sources/App"
   cd "$app"
   cat >Package.swift <<EOF
-// swift-tools-version: 6.2
+// swift-tools-version: 6.3
 import PackageDescription
 
 let package = Package(

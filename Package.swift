@@ -1,4 +1,4 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.3
 // It is at the root because SwiftPM looks for a package nowhere else.
 import PackageDescription
 

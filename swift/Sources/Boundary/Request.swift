@@ -115,14 +115,14 @@ private final class Exchange: NSObject, URLSessionDataDelegate {
     }
 
     func urlSession(_: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        let (size, isRefusal) = received.withLock { received in
+        let (size, refused) = received.withLock { received in
             received.body.append(data)
             return (received.body.count, received.response.map { isRefusal($0.statusCode) } ?? false)
         }
-        if isRefusal, size >= longestRefusal {
+        if refused, size >= longestRefusal {
             refuse()
             dataTask.cancel()
-        } else if !isRefusal, size > limit {
+        } else if !refused, size > limit {
             outcome.settle(.failure(tooLarge(limit)))
             dataTask.cancel()
         }
