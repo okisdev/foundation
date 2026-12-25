@@ -1,3 +1,5 @@
+import { Failure, wordsOf } from "./failure.ts";
+
 /** Everything that tells one thing apart from another. */
 export interface Identity {
   /** The parts that describe it, such as a port and a model. */
@@ -17,4 +19,21 @@ export function compare(remembered: Identity, seen: Identity): Match {
   }
   if (!remembered.unique || !seen.unique) return "unsure";
   return remembered.unique === seen.unique ? "same" : "different";
+}
+
+/**
+ * Admits a caller by the token it brings. `check` answers what the token says, or `null` when it does not count here, as the verifier of `authical/verify` does. `peer` is the provider that issues the tokens.
+ *
+ * A token that does not count is `refused`. When `check` throws, nobody knows whether the token is good, and the failure is `unavailable`.
+ *
+ * ```ts
+ * const claims = await accept("Example", () => verifier.verifyRequest(request));
+ * ```
+ */
+export async function accept<T>(peer: string, check: () => Promise<T | null>): Promise<T> {
+  const claims = await check().catch((error: unknown) => {
+    throw new Failure("unavailable", wordsOf(error), { peer, attempts: 1, cause: error });
+  });
+  if (claims === null) throw new Failure("refused", "the token does not count here", { peer, attempts: 1 });
+  return claims;
 }

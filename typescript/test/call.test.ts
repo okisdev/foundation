@@ -354,3 +354,18 @@ describe("request", () => {
     }
   });
 });
+
+test("an error that holds the status of an answer is a failure of that kind", () => {
+  const kinds = [503, 429, 408, 400, 404, 200, 0].map(
+    (status) => Failure.from(Object.assign(new Error("no"), { status })).kind,
+  );
+  expect(kinds).toEqual([
+    "unavailable",
+    "unavailable",
+    "unavailable",
+    "refused",
+    "refused",
+    "broken",
+    "broken",
+  ]);
+});

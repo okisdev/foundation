@@ -1,5 +1,5 @@
 /**
- * A small service with every boundary in it. It keeps a list of folders in existence.
+ * A small service with every boundary in it but a login, because nobody signs in to it. It keeps a list of folders in existence.
  *
  * What is wanted is stored first, supervised work makes it true, and a client asks over HTTP what a person would see.
  * Run it with `node examples/service.ts` after `pnpm build`.

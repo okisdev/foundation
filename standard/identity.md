@@ -24,6 +24,12 @@ A service takes the identity of its caller from something the caller cannot choo
 
 A child process receives the variables every program needs (`PATH`, `HOME`, `USER`, `LANG`, `TMPDIR`) and nothing else. Anything more is passed by name, because the environment is where secrets travel and most programs print it when they fail.
 
+### identity.4 A token counts only where it was meant to
+
+A token that a caller brings over the network is a signature to check, and the service checks all of it: that the provider signed it, that this provider issued it, that it is for this service, and that it is valid now. A token that misses any of them is `refused`. One that is bound to a key counts only with a proof from that key for this very request, seen for the first time, because without the proof whoever stole it could use it.
+
+When the keys of the provider cannot be read, nobody knows whether the token is good. That is `unavailable`, a failure of the service and not of its caller, who would otherwise be signed out by an outage.
+
 ## Cases
 
 `match` compares a `remembered` thing with one that is `seen`. Each has `parts` and may have a `unique` part. `expect` is the answer.
@@ -38,3 +44,18 @@ A child process receives the variables every program needs (`PATH`, `HOME`, `USE
 | `grants` | Variables passed on by name. |
 | `prints` | The variable the child prints. |
 | `expect` | Whether the child `sees` it. |
+
+`token` brings a token to a service.
+
+| Field | Meaning |
+| --- | --- |
+| `signedBy` | Whose key signed it: `provider`, or `other`. |
+| `issuer` | Who it says has issued it: `provider`, or `other`. |
+| `audience` | Whom it is for: this `service`, or `other`. |
+| `starts`, `lasts` | From when, and until when it is valid, counted from now. |
+| `boundTo` | The name of the key it is bound to. |
+| `proof` | The name of the key that signed a proof for this request. |
+| `proofFor` | The proof was made for an `other` request. |
+| `sent` | How often the same request arrives. The last one is what counts. |
+| `keys` | Why the keys of the provider cannot be read: they are `away` for now, they are `missing`, or a `page` is there instead. |
+| `expect` | `admitted`, `refused`, or `unavailable`. |

@@ -67,7 +67,8 @@ export class Failure extends Error {
     const code = codeOf(error);
     const name = error instanceof Error ? error.name : "";
     const kind =
-      ENDED.get(name) ?? (PASSING.has(code) ? "unavailable" : FINAL.has(code) ? "refused" : "broken");
+      ENDED.get(name) ??
+      (PASSING.has(code) ? "unavailable" : FINAL.has(code) ? "refused" : (kindOfStatus(error) ?? "broken"));
     return new Failure(kind, reason, { cause: error });
   }
 
@@ -86,6 +87,17 @@ export class Failure extends Error {
   toJSON(): { kind: Kind; peer: string; reason: string; attempts: number } {
     return { kind: this.kind, peer: this.peer, reason: this.reason, attempts: this.attempts };
   }
+}
+
+/** Whether a refusal over HTTP can pass by itself. */
+export function kindOf(status: number): "unavailable" | "refused" {
+  return status >= 500 || status === 408 || status === 425 || status === 429 ? "unavailable" : "refused";
+}
+
+/** Clients of HTTP services throw errors of their own that hold the status of the answer. */
+function kindOfStatus(error: unknown): Kind | undefined {
+  if (!(error instanceof Error) || !("status" in error) || typeof error.status !== "number") return undefined;
+  return error.status >= 400 && error.status < 600 ? kindOf(error.status) : undefined;
 }
 
 function codeOf(error: unknown): string {

@@ -1,4 +1,4 @@
-//! A small service with every boundary in it. It keeps a list of folders in existence.
+//! A small service with every boundary in it but a login, because nobody signs in to it. It keeps a list of folders in existence.
 //!
 //! What is wanted is stored first, a supervised worker makes it true, and a client asks over a local socket what a person would see. Run it with `cargo run --example daemon`.
 

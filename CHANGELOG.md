@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.2
+
+- a sixth boundary, login: a refresh token is spent once, only the provider ends a login, signing out holds at once, and a refresh that could not be saved is not lost
+- `Login` in rust, for any provider and any place that keeps the login, and `openLogin` in typescript, which builds on authical
+- a rule for tokens that arrive over the network, and `accept` in typescript, which tells a bad token from keys that cannot be read
+- `Failure.from` reads the http status that errors of other packages hold, so an outage is `unavailable` and no longer `broken`
+- a rust `Store` can hold an `Option`
+
 ## 0.0.1
 
 - the standard for five boundaries: call, work, state, identity, and view, with cases that every implementation runs

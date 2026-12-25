@@ -32,7 +32,7 @@ A language neutral standard for the boundaries of an app, with one implementatio
 - A raw call is allowed in the one function that wraps it, with the reason beside it.
 - A decision of a shared workflow belongs into a script with an `id`, where a case can reach it, and not into an `if`. The scripts run on the Bash 3.2 of macOS too.
 - Never try a script of the release outside `make ci`, because the real `npm` and `gh` would publish.
-- Add a dependency only when the standard library cannot do it. The TypeScript package has none.
+- Add a dependency only when the standard library cannot do it. The TypeScript package has none, and `/login` takes `authical` from the app, because `authical` tells its errors apart by their class and two copies would not know each other's.
 
 ## Releasing
 

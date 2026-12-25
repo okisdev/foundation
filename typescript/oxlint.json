@@ -69,6 +69,10 @@
       {
         "paths": [
           {
+            "name": "authical/keeper",
+            "message": "What it stores has no version, and its errors have no kind. Use `openLogin`."
+          },
+          {
             "name": "node:child_process",
             "message": "It has no deadline and passes every secret on. Use `program`."
           },
