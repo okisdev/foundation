@@ -218,6 +218,18 @@ describe("on a virtual clock", () => {
     expect(pace.held?.wait).toBe(86_400_000);
   });
 
+  test("a timer of the platform that fires early does not end a call early", async () => {
+    const set = globalThis.setTimeout;
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((then: () => void, time: number) =>
+      set(then, time > 100 ? time - 20 : time)) as typeof setTimeout);
+    const { error, took } = await onVirtualClock(
+      outcome(call("peer", { within: 350 }, () => new Promise(() => {}))),
+    );
+    vi.restoreAllMocks();
+    expectFailure(error, { kind: "timeout" });
+    expectTook(took, [350, 360]);
+  });
+
   test("a line whose pieces come in the same memory is whole", async () => {
     const memory = new Uint8Array(2);
     async function* sameMemory() {
@@ -529,7 +541,8 @@ describe("request", () => {
   test("a server that starts is tried again", async () => {
     const answer = await request(`${url}/starting`, { ...options, attempts: 5 });
     expect(answer.text()).toBe("ready");
-    expect(requests).toHaveLength(3);
+    // Another program can still look for a server that had this port before.
+    expect(requests.filter((path) => path === "/starting")).toHaveLength(3);
   });
 
   interface RedirectCase {

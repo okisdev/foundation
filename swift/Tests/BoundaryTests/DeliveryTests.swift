@@ -118,10 +118,10 @@ func outbox(_ one: Case<OutboxCase>) async throws {
             parcel.isLost = item.failure != nil
             #expect(try outbox.save(parcel, ifTries: 0))
         }
-        let sent = Mutex<[String]>([])
-        let next = Mutex(Duration?.none)
+        let sent = Shared<[String]>([])
+        let next = Shared(Duration?.none)
 
-        @concurrent func pass() async throws {
+        @concurrent @Sendable func pass() async throws {
             // Another program, with its own memory of the place.
             let place = MortalSlot(slot)
             let mine = try Outbox<Letter>(place, room: given.room)
@@ -211,7 +211,7 @@ private actor Table: Shelf {
 @Test func `many programs send each parcel of a database once`() async throws {
     try await Simulation.run { simulation in
         let table = Table()
-        let sent = Mutex<[String]>([])
+        let sent = Shared<[String]>([])
         for number in 0..<20 { await table.insert(Parcel(Letter(), id: "\(number)")) }
         await withTaskGroup { group in
             for _ in 0..<5 {

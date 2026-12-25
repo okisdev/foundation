@@ -126,8 +126,8 @@ export async function* follow(
     const printed = new Partial(limit);
     const complained = new Partial(limit);
     for (;;) {
-      const timer = whenSilent(quiet, (failure) => over.abort(failure));
-      const turn = await running.turn(over.signal).finally(() => clearTimeout(timer));
+      const stopTimer = whenSilent(quiet, (failure) => over.abort(failure));
+      const turn = await running.turn(over.signal).finally(stopTimer);
       words.add(turn);
       if (turn.from === "end") {
         yield* printed.rest();

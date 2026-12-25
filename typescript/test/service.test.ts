@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -26,8 +27,20 @@ import {
   outcome,
 } from "./standard.ts";
 
-beforeEach(() => void vi.useFakeTimers({ now: 1_000_000_000_000 }));
-afterEach(() => void vi.useRealTimers());
+beforeEach(() => {
+  vi.useFakeTimers({ now: 1_000_000_000_000 });
+  // The system takes its own time for a digest, and the virtual clock would not wait for it.
+  vi.spyOn(crypto.subtle, "digest").mockImplementation(async (_, data) => {
+    const digest = createHash("sha256")
+      .update(data as Uint8Array)
+      .digest();
+    return new Uint8Array(digest).buffer;
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const wait = (time: number) => new Promise<void>((resolve) => setTimeout(resolve, time));
 

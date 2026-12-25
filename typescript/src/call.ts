@@ -81,7 +81,7 @@ export async function call<T>(
     end.abort(new Failure("timeout", `no answer within ${within} ms${before}`));
   };
   const leave = () => end.abort(new Failure("cancelled", "the caller went away"));
-  const timer = setTimeout(expire, within);
+  const stopTimer = alarm(within, expire);
   if (signal?.aborted) leave();
   signal?.addEventListener("abort", leave, { once: true });
   const ended = new Promise<never>((_, reject) => {
@@ -127,9 +127,21 @@ export async function call<T>(
   } catch (error) {
     throw Failure.from(error).by(peer, number);
   } finally {
-    clearTimeout(timer);
+    stopTimer();
     signal?.removeEventListener("abort", leave);
   }
+}
+
+/** Calls `then` after this time, and never before, until the returned function is called. The timers of Node count from the start of its turn, so one that is set late in a long turn fires early. */
+export function alarm(time: number, then: () => void): () => void {
+  const end = performance.now() + time;
+  const look = () => {
+    const left = end - performance.now();
+    if (left <= 0) then();
+    else current = setTimeout(look, left);
+  };
+  let current = setTimeout(look, time);
+  return () => clearTimeout(current);
 }
 
 /**

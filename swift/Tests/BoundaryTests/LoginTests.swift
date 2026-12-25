@@ -151,9 +151,9 @@ func keep(_ one: Case<KeepCase>) async throws {
             "provider", provider, in: slot, within: .milliseconds(given.within), early: .milliseconds(given.early))
 
         // Every login that somebody can have used so far.
-        let known = Mutex(given.stored.map { [$0] } ?? [])
+        let known = Shared(given.stored.map { [$0] } ?? [])
 
-        @concurrent func run(_ action: KeepCase.Action) async throws -> String? {
+        @concurrent @Sendable func run(_ action: KeepCase.Action) async throws -> String? {
             if action.look == true { return try slot.login }
             if action.ask == true || action.insteadOf != nil {
                 let used = known.withLock { $0.first { $0.name == action.insteadOf } }

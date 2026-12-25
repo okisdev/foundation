@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import Boundary
@@ -104,6 +105,17 @@ func expect(_ failure: Failure?, _ expected: ExpectedFailure?, at location: Sour
 func expect(_ took: Duration, _ expected: [Int]?, at location: SourceLocation = #_sourceLocation) {
     guard let expected else { return }
     #expect(took >= .milliseconds(expected[0]) && took <= .milliseconds(expected[1]), sourceLocation: location)
+}
+
+/// A value that several tasks of a test change. The compiler of Swift 6.3 does not follow a `Mutex` of a function into them.
+final class Shared<Value: Sendable>: Sendable {
+    private let state: Mutex<Value>
+
+    init(_ value: Value) { state = Mutex(value) }
+
+    func withLock<Result: Sendable>(_ step: (inout Value) throws -> Result) rethrows -> Result {
+        try state.withLock { value throws -> Result in try step(&value) }
+    }
 }
 
 /// What something came to, as one of the two.

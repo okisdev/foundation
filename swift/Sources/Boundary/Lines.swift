@@ -97,18 +97,19 @@ final class Feed: Sendable {
             try Task.checkCancellation()
             stop.settle(try begin(turns))
         }
-        let turn: Turn?
-        if let quiet {
-            do {
-                turn = try await call(name, within: quiet) { [turns] _ in await turns.take() }
-            } catch  where error.kind == .timeout {
-                throw Failure(.timeout, "it was silent for \(quiet.milliseconds) ms")
-            }
-        } else {
-            turn = await turns.take()
+        let taken = if let quiet { try await take(within: quiet) } else { await turns.take() }
+        guard let taken else { throw CancellationError() }
+        return taken
+    }
+
+    /// On its own, because the compiler of Swift 6.3 crashes over it inside of `next`.
+    private func take(within quiet: Duration) async throws(Failure) -> Turn? {
+        do {
+            return try await call(name, within: quiet) { [turns] _ in await turns.take() }
+        } catch {
+            guard error.kind == .timeout else { throw error }
+            throw Failure(.timeout, "it was silent for \(quiet.milliseconds) ms")
         }
-        guard let turn else { throw CancellationError() }
-        return turn
     }
 }
 

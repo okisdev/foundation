@@ -1,4 +1,4 @@
-import { type CallOptions, checkCount, checkTime, chunksOf, join } from "./call.ts";
+import { alarm, type CallOptions, checkCount, checkTime, chunksOf, join } from "./call.ts";
 import { Failure, severed } from "./failure.ts";
 
 export interface LinesOptions extends Pick<CallOptions, "signal"> {
@@ -37,8 +37,8 @@ export async function* pieces(
   const chunks = chunksOf(stream, over.signal);
   try {
     for (;;) {
-      const timer = whenSilent(quiet, (failure) => over.abort(failure));
-      const next = await chunks.next().finally(() => clearTimeout(timer));
+      const stopTimer = whenSilent(quiet, (failure) => over.abort(failure));
+      const next = await chunks.next().finally(stopTimer);
       if (next.done) return;
       yield next.value;
     }
@@ -54,12 +54,10 @@ export function checkQuiet(quiet: number): void {
   if (quiet !== Infinity) checkTime("quiet", quiet);
 }
 
-export function whenSilent(
-  quiet: number,
-  then: (failure: Failure) => void,
-): ReturnType<typeof setTimeout> | undefined {
-  if (quiet === Infinity) return undefined;
-  return setTimeout(() => then(new Failure("timeout", `it was silent for ${quiet} ms`)), quiet);
+/** Calls `then` once the silence is too long, until the returned function is called. */
+export function whenSilent(quiet: number, then: (failure: Failure) => void): () => void {
+  if (quiet === Infinity) return () => {};
+  return alarm(quiet, () => then(new Failure("timeout", `it was silent for ${quiet} ms`)));
 }
 
 /** What is not a whole line yet. */
