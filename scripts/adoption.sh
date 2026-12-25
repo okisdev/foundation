@@ -151,4 +151,65 @@ EOF
   echo "typescript: adopted"
 }
 
+swift() {
+  mkdir -p "$app/Sources/App"
+  cd "$app"
+  cat >Package.swift <<EOF
+// swift-tools-version: 6.2
+import PackageDescription
+
+let package = Package(
+    name: "App", platforms: [.macOS(.v15)], dependencies: [.package(name: "foundation", path: "$root")],
+    targets: [
+        .executableTarget(
+            name: "App", dependencies: [.product(name: "Boundary", package: "foundation")],
+            swiftSettings: [.defaultIsolation(MainActor.self), .treatAllWarnings(as: .error)])
+    ])
+EOF
+  # SwiftUI is here because it has many names of its own, and the main actor because apps begin on it.
+  cat >Sources/App/main.swift <<'EOF'
+import Boundary
+import Foundation
+import SwiftUI
+
+struct Settings: Stored {
+    nonisolated static let version = 1
+    var theme = "light"
+}
+
+struct Page: View {
+    let settings: Store<Settings>
+    let shown: Shown<String>
+    var body: some View { Text(settings.value.theme) }
+}
+
+let settings = try Store(FileSlot(URL(filePath: "settings.json")), initial: Settings())
+let output = try await call("program", within: .seconds(5)) { _ in
+    try await Program("printf", ["adopted"]).run(within: .seconds(5), limit: 1024)
+}
+let page = Page(settings: settings, shown: .ready(try output.text()))
+print(page.shown.value ?? "nothing")
+EOF
+  printf 'parent_config: %s\n' "$root/swift/swiftlint.yml" >.swiftlint.yml
+  lint() { mise exec -C "$root" -- swiftlint lint --quiet --strict --config "$app/.swiftlint.yml" "$app/Sources"; }
+  test "$(xcrun swift run --quiet App)" = adopted
+  lint
+  refuses_line() {
+    printf 'import Foundation\n%s\n' "$2" >Sources/App/Around.swift
+    refuses "$1" lint
+  }
+  refuses_line 'Use `request`' 'func around(_ url: URL) async throws { _ = try await URLSession.shared.data(from: url) }'
+  refuses_line 'Use `request`' 'func around(_ url: URL) async throws { _ = try await URLSession(configuration: .default).data(from: url) }'
+  refuses_line 'Use `Program`' 'func around() throws { try Process().run() }'
+  refuses_line 'Use `Program`' 'func around(_ url: URL) throws { _ = try Process.run(url, arguments: []) }'
+  refuses_line 'inside `call`' 'func around() { NWConnection(host: "a", port: 1, using: .tcp).start(queue: .main) }'
+  refuses_line 'Use `Store`' 'func around(_ url: URL) throws { try Data().write(to: url, options: .atomic) }'
+  refuses_line 'with `KeychainSlot`' 'func around(_ item: CFDictionary) { SecItemAdd(item, nil) }'
+  refuses_line 'Use `work`' 'func around() { Task { while true { await sync() } } }'
+  refuses_line 'Use `work`' 'func around() { Task { do { for try await one in stream { use(one) } } catch {} } }'
+  printf '%s\n' 'import Foundation' '// Process() is only a word here.' 'func allowed(_ url: URL) throws -> Data { try Data(contentsOf: url) }' 'func cached(_ key: String) -> Data? { Cache.shared.data(for: key) }' 'func add(_ value: String, _ out: inout String) { value.write(to: &out) }' >Sources/App/Around.swift
+  lint
+  echo "swift: adopted"
+}
+
 "$1"

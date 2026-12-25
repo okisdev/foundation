@@ -1,0 +1,33 @@
+# Name this file as the `parent_config` of an app that uses the package. Each rule is a way around a boundary, and names the way through it.
+only_rules: [custom_rules]
+custom_rules:
+  boundary_request:
+    regex: '(?i)\b(\w*session|URLSession(\.shared|\([^()]*\)))\.(data|bytes|upload|download)\((for|from|with):|\.(data|download|upload)Task\(with'
+    excluded_match_kinds: &outside [comment, comment.mark, comment.url, doccomment, doccomment.field, string]
+    message: "Its timeout counts only the time between two pieces of the answer. Use `request`."
+    severity: error
+  boundary_connection:
+    regex: '\bNWConnection\('
+    excluded_match_kinds: *outside
+    message: "It waits for ever for a peer that is away. Connect inside `call`, and allow this line with that reason."
+    severity: error
+  boundary_program:
+    regex: '\bProcess(\.init)?\(\)|\bProcess\.run\(|:\s*Process\s*=\s*\.init\(|\bposix_spawnp?\('
+    excluded_match_kinds: *outside
+    message: "It has no deadline and passes every secret on. Use `Program`."
+    severity: error
+  boundary_write:
+    regex: '\.write\(\s*(to:(?!\s*&)|toFile:)|\bcreateFile\(atPath:|\bFileHandle\(for(Writing|Updating)'
+    excluded_match_kinds: *outside
+    message: "A crash can leave half a file, and nothing checks it when it is read again. Use `Store`, or `replace` for other formats."
+    severity: error
+  boundary_keychain:
+    regex: '\bSecItem(Add|Update)\('
+    excluded_match_kinds: *outside
+    message: "Nothing checks it when it is read again. Use `Store` with `KeychainSlot`."
+    severity: error
+  boundary_work:
+    regex: '\bTask(\.detached)?\s*(\([^)]*\))?\s*\{[^{}]*(\bdo\s*\{[^{}]*)?\b(while|for\s+(try\s+)?await)\b'
+    excluded_match_kinds: *outside
+    message: "Nobody notices when it dies or hangs. Use `work`."
+    severity: error
