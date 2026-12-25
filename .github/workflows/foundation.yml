@@ -16,10 +16,13 @@ jobs:
     uses: ./.github/workflows/check.yml
     with:
       minutes: 15
+      # The oldest Swift that the package supports, 6.3, is the one of this machine.
+      machines: '{ "linux": "ubuntu-24.04", "macos": "macos-26" }'
       first: |
         [
           { "run": "make check", "runner": "linux", "cache": "rust/target ~/.cargo/registry", "lock": "rust/Cargo.lock" },
           { "run": "make check", "runner": "macos", "cache": "rust/target ~/.cargo/registry", "lock": "rust/Cargo.lock" },
+          { "run": "make swift-phone", "runner": "macos", "paths": "swift standard Package.swift Makefile" },
           { "run": "make phone", "runner": "macos", "paths": "typescript/src typescript/examples/phone typescript/test/phone typescript/*.json typescript/pnpm-lock.yaml Makefile" }
         ]
 

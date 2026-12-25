@@ -1,6 +1,6 @@
 [package]
 name = "foundation"
-version = "0.0.2"
+version = "0.0.3"
 edition = "2024"
 rust-version = "1.99"
 description = "Calls, work, state, identity, logins, and views that cannot be used without deciding how they fail."

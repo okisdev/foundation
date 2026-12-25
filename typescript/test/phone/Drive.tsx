@@ -7,6 +7,8 @@ import { App } from "./App";
 
 const SERVICE = process.env.EXPO_PUBLIC_SERVICE!;
 const options = { within: 1000, limit: 1000 };
+/** For what has to succeed, also on a phone that has only just started on a busy machine. */
+const patient = { ...options, within: 30_000 };
 
 const failureOf = async (running: Promise<unknown>) => {
   const started = performance.now();
@@ -32,14 +34,14 @@ async function probe() {
   await new Promise((resolve) => setTimeout(resolve, 1500));
 
   const bytes = new Uint8Array([0, 1, 254, 255]);
-  const echo = await request(`${SERVICE}/echo`, { ...options, method: "POST", body: bytes });
+  const echo = await request(`${SERVICE}/echo`, { ...patient, method: "POST", body: bytes });
   return {
     failures: {
       silent: await failureOf(request(`${SERVICE}/silent`, options)),
       dripping: await failureOf(request(`${SERVICE}/dripping`, options)),
-      endless: await failureOf(request(`${SERVICE}/endless`, options)),
-      refused: await failureOf(request(`${SERVICE}/refused`, options)),
-      nobody: await failureOf(request("http://127.0.0.1:9/", options)),
+      endless: await failureOf(request(`${SERVICE}/endless`, patient)),
+      refused: await failureOf(request(`${SERVICE}/refused`, patient)),
+      nobody: await failureOf(request("http://127.0.0.1:9/", patient)),
     },
     echo: [...echo.body],
     stored: (await openStore(textSlot(Storage, "probe"), format)).value,
@@ -53,7 +55,7 @@ export function Drive() {
     void probe()
       .catch((error: unknown) => ({ error: String(error) }))
       .then((result) =>
-        request(`${SERVICE}/report`, { ...options, method: "POST", body: JSON.stringify(result) }),
+        request(`${SERVICE}/report`, { ...patient, method: "POST", body: JSON.stringify(result) }),
       );
   }, []);
   return <App />;

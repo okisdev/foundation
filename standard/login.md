@@ -8,7 +8,7 @@ A login is the proof that a person has signed in: an access token that lasts min
 
 When the access token has less time left than the owner of the login states, whoever asks for the login gets a refreshed one. All who ask meanwhile share that one refresh. A refresh that has begun is finished, also when nobody waits for it any more, because the provider may already have taken the old token.
 
-Several processes can share a login. So the stored one is read again before its token is spent, and again before anything that came of it is stored. What another process has stored in the meantime is the login.
+Several processes can share a login. So the stored one is read again when there was none, before its token is spent, and again before anything that came of it is stored. What another process has stored in the meantime is the login.
 
 ### login.2 Only the provider ends a login
 

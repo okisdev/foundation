@@ -35,6 +35,8 @@ const versions = {
   "typescript/package.json": JSON.parse(text("typescript/package.json")).version,
   "CHANGELOG.md": text("CHANGELOG.md").match(/^## (\S+)$/m)?.[1],
   "README.md": text("README.md").match(/tag = "v([^"]+)"/)?.[1],
+  "README.md, swift": text("README.md").match(/exact: "([^"]+)"/)?.[1],
+  "README.md, swiftlint": text("README.md").match(/foundation\/v([^/]+)\/swift\/swiftlint\.yml/)?.[1],
   ...Object.fromEntries(
     [...text("README.md").matchAll(/(\w+\.yml)@<commit> # v(\S+)/g)].map(([, name, version]) => [
       `README.md, ${name}`,

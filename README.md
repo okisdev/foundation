@@ -4,14 +4,14 @@ The parts of an app that decide what happens when something goes wrong, and the 
 
 A call without a deadline hangs. A task that dies in the background stays dead. A file written halfway is lost. None of these is hard to prevent. They happen because every place in the code has to remember on its own. Here each of them has one type, and that type cannot be used without deciding how it fails.
 
-| Boundary | What it decides | Rust | TypeScript |
-| --- | --- | --- | --- |
-| [Call](standard/call.md) | How long to wait, what to try again, how much to read | `Call`, `Program` | `call`, `request`, `program` |
-| [Work](standard/work.md) | Who notices that it died or hangs, what then, and what it cannot run without | `Work`, `work::queue` | `work`, `need`, `Queue` |
-| [State](standard/state.md) | What is true after a crash or an update | `Store` | `openStore` |
-| [Identity](standard/identity.md) | Who this is, and what it may reach | `Identity`, `identity::accept` | `compare`, and `accept` for a token |
-| [Login](standard/login.md) | Whether someone is still signed in, and who may end that | `Login` | `openLogin` |
-| [View](standard/view.md) | What a person sees meanwhile, and how a window or a client stays up to date | `View`, `Latest` | `View`, `view`, `Latest` |
+| Boundary | What it decides | Rust | TypeScript | Swift |
+| --- | --- | --- | --- | --- |
+| [Call](standard/call.md) | How long to wait, what to try again, how much to read | `Call`, `Program` | `call`, `request`, `program` | `call`, `request`, `Program` |
+| [Work](standard/work.md) | Who notices that it died or hangs, what then, and what it cannot run without | `Work`, `work::queue` | `work`, `need`, `Queue` | `work`, `Need`, `Queue` |
+| [State](standard/state.md) | What is true after a crash or an update | `Store` | `openStore` | `Store` |
+| [Identity](standard/identity.md) | Who this is, and what it may reach | `Identity`, `identity::accept` | `compare`, and `accept` for a token | `Identity`, `Caller`, `accept` |
+| [Login](standard/login.md) | Whether someone is still signed in, and who may end that | `Login` | `openLogin` | `Login` |
+| [View](standard/view.md) | What a person sees meanwhile, and how a window or a client stays up to date | `View`, `Latest` | `View`, `view`, `Latest` | `Shown`, `Latest` |
 
 [CI](standard/ci.md) decides what is proven before a change is merged and before a version reaches people, and how long that takes. It is the same for every language: [two shared workflows](#check-and-release-it).
 
@@ -20,7 +20,7 @@ A call without a deadline hangs. A task that dies in the background stays dead. 
 A template is copied once. From then on every copy has its own mistakes, and a fix in one of them stays there.
 
 - **The standard** in [standard/](standard/README.md) says what must happen, without naming a language. Its cases are data.
-- **The implementations** in [rust/](rust) and [typescript/](typescript) are dependencies with a version. Both run the same cases, so they behave the same, and a view or a failure sent from one reads the same in the other. What a platform cannot do is listed in its tests with the reason.
+- **The implementations** in [rust/](rust), [typescript/](typescript), and [swift/](swift) are dependencies with a version. All run the same cases, so they behave the same, and a view or a failure sent from one reads the same in the others. What a platform cannot do is listed in its tests with the reason.
 - **The examples** are the starting point for a new app. They are small, complete, and run by the check, the phone example before each release, so they cannot rot.
 
 ## Use it in an app
@@ -29,7 +29,7 @@ A template is copied once. From then on every copy has its own mistakes, and a f
 
 ```toml
 [dependencies]
-foundation = { git = "https://github.com/okisdev/foundation", tag = "v0.0.2" }
+foundation = { git = "https://github.com/okisdev/foundation", tag = "v0.0.3" }
 ```
 
 Copy [rust/clippy.toml](rust/clippy.toml) into the workspace and run Clippy with `-D warnings`. A raw connection, process, or file write then fails the build and names the type to use. Without an async runtime, add `default-features = false`, which leaves state, identity, and views. A `Login` needs two things from the app: how to talk to the provider, and the place that keeps the login, which can be a `Store`. Call its `close` before the program ends. macOS and Linux are supported.
@@ -37,7 +37,7 @@ Copy [rust/clippy.toml](rust/clippy.toml) into the workspace and run Clippy with
 ### TypeScript
 
 ```sh
-pnpm add https://github.com/okisdev/foundation/releases/download/v0.0.2/okisdev-foundation-0.0.2.tgz
+pnpm add https://github.com/okisdev/foundation/releases/download/v0.0.3/okisdev-foundation-0.0.3.tgz
 pnpm add -D oxlint oxlint-tsgolint
 ```
 
@@ -62,6 +62,24 @@ In an Electron app, bundle the preload script into one file of its own. The sand
 
 A service that receives a token checks it with `accept` and a verifier, such as `createTokenVerifier` from `authical/verify`.
 
+### Swift
+
+```swift
+.package(url: "https://github.com/okisdev/foundation", exact: "0.0.3")
+```
+
+The product and the module are called `Boundary`, because `Foundation` belongs to Apple. It supports macOS 15, iOS 18, and watchOS 11, and needs Swift 6.3. For the same reason a view is called `Shown`: SwiftUI has a `View`.
+
+- A `Store` keeps its value in a `FileSlot`, a `DefaultsSlot`, or a `KeychainSlot`, and a view of SwiftUI that reads it is drawn again when it changes.
+- A `Login` needs a `LoginProvider` of the app and one of those slots. Call its `close` before the process ends.
+- `Program` is for macOS. `Need.network()` is everywhere but on a watch, which tells apps nothing about its network, and `Need.foreground()` where the system freezes an app in the background.
+
+Name the rules of [swift/swiftlint.yml](swift/swiftlint.yml) in the `.swiftlint.yml` of the app and run [SwiftLint](https://github.com/realm/SwiftLint) with `--strict`. A raw request, process, file write, or keychain item then fails the check and names the type to use.
+
+```yml
+parent_config: https://raw.githubusercontent.com/okisdev/foundation/v0.0.3/swift/swiftlint.yml
+```
+
 How an app looks is not decided here. A design system answers that, and shows a `View` with its own components.
 
 ### A new app
@@ -72,6 +90,7 @@ How an app looks is not decided here. A design system answers that, and shows a 
    | --- | --- |
    | Daemon or command line in Rust | [rust/examples/daemon.rs](rust/examples/daemon.rs) |
    | Service in TypeScript | [typescript/examples/service.ts](typescript/examples/service.ts) |
+   | Mac, iPhone, or watch, in Swift | [swift/Examples/Folders](swift/Examples/Folders/main.swift) |
    | Electron | [typescript/examples/window](typescript/examples/window) |
    | Phone, with Expo | [typescript/examples/phone](typescript/examples/phone) |
 
@@ -108,7 +127,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: okisdev/foundation/.github/workflows/check.yml@<commit> # v0.0.2
+    uses: okisdev/foundation/.github/workflows/check.yml@<commit> # v0.0.3
     with:
       minutes: 10
       first: |
@@ -125,7 +144,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    uses: okisdev/foundation/.github/workflows/release.yml@<commit> # v0.0.2
+    uses: okisdev/foundation/.github/workflows/release.yml@<commit> # v0.0.3
     with:
       minutes: 10
       npm: true
@@ -166,6 +185,8 @@ yq 'explode(.) | [.jobs[] | select((has("uses") or has("timeout-minutes")) | not
 standard/      What must happen: one .md with rules and one .json with cases per boundary
 rust/          The crate: src/ and tests/standard/ have one file per boundary
 typescript/    The package: src/ and test/ have one file per boundary, and src/ one folder per platform
+swift/         The Swift package: Sources/ and Tests/ have one file per boundary, and Sources/ a folder for what only Apple has
+Package.swift  Its manifest, which SwiftPM looks for nowhere else
 .github/       The shared workflows, and foundation.yml, which uses them for this repository
 scripts/       Checks that belong to no language, and the cases of the workflows
 ```
@@ -179,7 +200,7 @@ scripts/       Checks that belong to no language, and the cases of the workflows
 
 ## Development
 
-[mise](https://mise.jdx.dev) installs the tools. `make check` runs everything, the Electron example in real windows included, and it is what CI runs. `make phone` runs the phone example on an iOS simulator, and CI runs that as well. [AGENTS.md](AGENTS.md) has the rules for a change, and [CHANGELOG.md](CHANGELOG.md) what each version brought.
+[mise](https://mise.jdx.dev) installs the tools. `make check` runs everything, the Electron example in real windows included, and it is what CI runs. The Swift package takes part on a Mac with Xcode, and `make swift-phone` runs its cases on an iOS simulator. `make phone` runs the phone example on an iOS simulator, and CI runs that as well. [AGENTS.md](AGENTS.md) has the rules for a change, and [CHANGELOG.md](CHANGELOG.md) what each version brought.
 
 ## License
 

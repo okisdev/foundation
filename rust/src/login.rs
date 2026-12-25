@@ -246,7 +246,10 @@ impl<P: Provider> Login<P> {
 
     /// Stores the login of a person who has just signed in, in place of the one before.
     pub async fn sign_in(&self, login: P::Login) -> Result<(), Failure> {
-        let stored = self.0.change(move |held| held.write(Some(login)));
+        let stored = self.0.change(move |held| {
+            held.look()?;
+            held.write(Some(login))
+        });
         stored.await.map_err(|failure| self.0.name(failure))
     }
 
@@ -303,7 +306,7 @@ impl<P: Provider> Inner<P> {
     }
 
     fn next(self: Arc<Self>, held: &mut Held<P::Login>) -> Result<Next<P::Login>, Failure> {
-        if self.is_due(held) {
+        if held.login.is_none() || self.is_due(held) {
             held.look()?;
         }
         let Some(login) = held.login.clone().filter(|_| self.is_due(held)) else {
