@@ -24,6 +24,8 @@ A view is what a person sees of something that takes time or can fail: a list, a
 
 A refresh that fails keeps the last value and says why it is old. A refresh that is on its way changes nothing on the screen. An answer that arrives after the thing was turned off is dropped.
 
+One failure takes the value away: the one that says that this person may not see it, or not any more. The view is `failed` then, whatever it showed before.
+
 ### view.4 Whoever follows a value gets the newest one, and never a message that can be missed
 
 A window, a page, or a phone that shows a value of another program asks for it with the number of the one it has seen. The answer is the newest value with its number: at once when it is another one, and otherwise when it changes or the wait is over. A program that sends a message on each change instead shows an old value to everyone who was not there: a window that is still loading, or a phone that was asleep.
@@ -44,6 +46,7 @@ A number means nothing but "another one". Each start of a program begins at a ra
 | `{ "on": 5000 }` | It is turned on, and the value is allowed until then. |
 | `{ "value": … }` | The value arrives. |
 | `{ "failure": "…" }` | It fails with this reason. |
+| `{ "denied": "…" }` | The person may not see it, for this reason. |
 | `{ "at": 6000 }` | Time passes to this moment. |
 | `{ "off": "…" }` | It is turned off for this reason. |
 

@@ -3,14 +3,47 @@ import { Failure } from "./failure.ts";
 
 const LONGEST_WAIT = 5000;
 const LONGEST_TIMER = 2 ** 31 - 1;
+/** A peer that names a longer wait than a day is broken. */
+const LONGEST_NAMED_WAIT = 86_400_000;
 
 export interface CallOptions {
   /** The deadline for the whole call, in milliseconds: every attempt, and the answer to its last byte. */
   within: number;
   /** Says that the call is safe to try this many times in all. Only a failure that can pass is tried again. */
   attempts?: number;
+  /** Shares the waits that the peer names with every other call that has the same one. */
+  pace?: Pace | undefined;
   /** Ends the call when its caller goes away. */
   signal?: AbortSignal | undefined;
+}
+
+/**
+ * The waits that a peer named, for all calls to it that count as one caller there.
+ *
+ * A call that begins while one of them lasts waits for its end, or fails at once when its deadline comes first. Two accounts at one service need two of these.
+ *
+ * ```ts
+ * const pace = new Pace();
+ * const answer = await request("https://api.example.com/users/1", { within: 5000, limit: 100_000, pace });
+ * ```
+ */
+export class Pace {
+  #until = 0;
+  #last: Failure | undefined;
+
+  /** The time that is left, and what the peer said. */
+  get held(): { wait: number; failure: Failure } | undefined {
+    const wait = this.#until - performance.now();
+    return this.#last && wait > 0 ? { wait, failure: this.#last } : undefined;
+  }
+
+  /** Every call that waits looks again when it wakes up, so a longer wait that comes meanwhile counts too. */
+  hold(failure: Failure): void {
+    const until = performance.now() + Math.min(failure.retryAfter ?? 0, LONGEST_NAMED_WAIT);
+    if (failure.kind !== "unavailable" || until <= this.#until) return;
+    this.#until = until;
+    this.#last = failure;
+  }
 }
 
 export interface Attempt {
@@ -34,7 +67,7 @@ export async function call<T>(
   options: CallOptions,
   operation: (attempt: Attempt) => Promise<T>,
 ): Promise<T> {
-  const { within, attempts = 1, signal } = options;
+  const { within, attempts = 1, pace, signal } = options;
   checkTime("within", within);
   checkCount("attempts", attempts);
   const deadline = performance.now() + within;
@@ -48,7 +81,7 @@ export async function call<T>(
     end.abort(new Failure("timeout", `no answer within ${within} ms${before}`));
   };
   const leave = () => end.abort(new Failure("cancelled", "the caller went away"));
-  const timer = setTimeout(expire, within);
+  const stopTimer = alarm(within, expire);
   if (signal?.aborted) leave();
   signal?.addEventListener("abort", leave, { once: true });
   const ended = new Promise<never>((_, reject) => {
@@ -60,6 +93,12 @@ export async function call<T>(
 
   try {
     for (; ; number++) {
+      for (let held = pace?.held; held; held = pace?.held) {
+        // Not all at the same moment.
+        const wait = held.wait + backoff(1, LONGEST_WAIT);
+        if (wait >= remaining()) throw held.failure;
+        await Promise.race([sleep(wait, end.signal), ended]);
+      }
       const over = new AbortController();
       try {
         end.signal.throwIfAborted();
@@ -72,6 +111,7 @@ export async function call<T>(
       } catch (error) {
         if (end.signal.aborted) throw end.signal.reason;
         const failure = Failure.from(error);
+        pace?.hold(failure);
         const wait = Math.max(backoff(number, LONGEST_WAIT), failure.retryAfter ?? 0);
         if (failure.kind !== "unavailable" || number >= attempts || wait >= remaining()) throw failure;
         last = failure;
@@ -87,9 +127,21 @@ export async function call<T>(
   } catch (error) {
     throw Failure.from(error).by(peer, number);
   } finally {
-    clearTimeout(timer);
+    stopTimer();
     signal?.removeEventListener("abort", leave);
   }
+}
+
+/** Calls `then` after this time, and never before, until the returned function is called. The timers of Node count from the start of its turn, so one that is set late in a long turn fires early. */
+export function alarm(time: number, then: () => void): () => void {
+  const end = performance.now() + time;
+  const look = () => {
+    const left = end - performance.now();
+    if (left <= 0) then();
+    else current = setTimeout(look, left);
+  };
+  let current = setTimeout(look, time);
+  return () => clearTimeout(current);
 }
 
 /**

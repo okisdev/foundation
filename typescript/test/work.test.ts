@@ -133,6 +133,8 @@ cases<WorkerCase>(
     expect(ended).toBe(expected.ended);
     if (expected.alive !== undefined) expect(running > 0).toBe(expected.alive);
   },
+  // Some last minutes of the virtual clock, with a sign of life every 100 ms.
+  60_000,
 );
 
 test("a run that ignores the request is left behind and changes nothing afterwards", async () => {

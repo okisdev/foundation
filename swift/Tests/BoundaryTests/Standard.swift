@@ -1,14 +1,22 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import Boundary
 
 private let folder = URL(filePath: #filePath).appending(path: "../../../../standard").standardized
 
+private let servesNobody = "an app for a Mac, a phone, or a watch asks services and is none"
+
 /// The groups and cases that Swift cannot run, with the reason.
 let unsupported: [String: String] = [
     "identity.token":
         "the package has no way to check a token, so a service brings one and `accept` tells its answers apart",
+    "service.body": servesNobody,
+    "service.tries": servesNobody,
+    "service.signature": servesNobody,
+    "service.once": servesNobody,
+    "service.status": servesNobody,
     "work.worker/crash-restarted": "a trap ends the whole program, so nothing in it can notice",
     "work.worker/waiting-visible": "a trap ends the whole program, so nothing in it can notice",
     "work.worker/forced-to-stop": "Swift cannot end a task that ignores its cancellation",
@@ -78,10 +86,11 @@ func cases<Fields: Checked>(_ boundary: String, _ group: String, _: Fields.Type 
 }
 
 struct ExpectedFailure: Checked {
-    static let known: Set = ["kind", "reason", "peer"]
+    static let known: Set = ["kind", "reason", "peer", "denied"]
     let kind: Failure.Kind
     let reason: String?
     let peer: String?
+    var denied: Bool?
 }
 
 func expect(_ failure: Failure?, _ expected: ExpectedFailure?, at location: SourceLocation = #_sourceLocation) {
@@ -89,12 +98,24 @@ func expect(_ failure: Failure?, _ expected: ExpectedFailure?, at location: Sour
     if let reason = expected?.reason {
         #expect(failure?.reason.contains(reason) == true, "\(String(describing: failure))", sourceLocation: location)
     }
+    if let denied = expected?.denied { #expect(failure?.isDenied == denied, sourceLocation: location) }
     if let peer = expected?.peer { #expect(failure?.peer == peer, sourceLocation: location) }
 }
 
 func expect(_ took: Duration, _ expected: [Int]?, at location: SourceLocation = #_sourceLocation) {
     guard let expected else { return }
     #expect(took >= .milliseconds(expected[0]) && took <= .milliseconds(expected[1]), sourceLocation: location)
+}
+
+/// A value that several tasks of a test change. The compiler of Swift 6.3 does not follow a `Mutex` of a function into them.
+final class Shared<Value: Sendable>: Sendable {
+    private let state: Mutex<Value>
+
+    init(_ value: Value) { state = Mutex(value) }
+
+    func withLock<Result: Sendable>(_ step: (inout Value) throws -> Result) rethrows -> Result {
+        try state.withLock { value throws -> Result in try step(&value) }
+    }
 }
 
 /// What something came to, as one of the two.

@@ -2,13 +2,13 @@
 allow-unwrap-in-tests = true
 disallowed-methods = [
     { path = "std::net::TcpStream::connect", reason = "connect inside a call: `attempt.tcp(address)`" },
-    { path = "std::os::unix::net::UnixStream::connect", reason = "connect inside a call: `attempt.unix(path)`" },
+    { path = "std::os::unix::net::UnixStream::connect", allow-invalid = true, reason = "connect inside a call: `attempt.unix(path)`" },
     { path = "tokio::net::TcpStream::connect", allow-invalid = true, reason = "connect inside a call: `attempt.tcp(address)`" },
     { path = "tokio::net::UnixStream::connect", allow-invalid = true, reason = "connect inside a call: `attempt.unix(path)`" },
     { path = "tokio::net::UnixListener::accept", allow-invalid = true, reason = "check who is calling: `identity::accept(&listener, owner)`" },
     { path = "tokio::net::UnixListener::poll_accept", allow-invalid = true, reason = "check who is calling: `identity::accept(&listener, owner)`" },
-    { path = "std::os::unix::net::UnixListener::accept", reason = "check who is calling: `identity::accept(&listener, owner)`" },
-    { path = "std::os::unix::net::UnixListener::incoming", reason = "check who is calling: `identity::accept(&listener, owner)`" },
+    { path = "std::os::unix::net::UnixListener::accept", allow-invalid = true, reason = "check who is calling: `identity::accept(&listener, owner)`" },
+    { path = "std::os::unix::net::UnixListener::incoming", allow-invalid = true, reason = "check who is calling: `identity::accept(&listener, owner)`" },
     { path = "tokio::io::AsyncReadExt::read_to_end", allow-invalid = true, reason = "the peer decides how much it sends: `call::read(reader, limit)`" },
     { path = "tokio::io::AsyncReadExt::read_to_string", allow-invalid = true, reason = "the peer decides how much it sends: `call::read(reader, limit)`" },
     { path = "std::process::Command::new", reason = "use `Program::new`, which has a deadline and passes no secrets on" },

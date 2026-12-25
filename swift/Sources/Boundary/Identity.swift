@@ -41,10 +41,15 @@ public struct Caller: Equatable, Sendable {
         self.process = process
     }
 
-    /// Asks the system who is at the other end of this connected socket.
+    /// Asks the system who is at the other end of this connected socket. One that has left already is `refused`, which says nothing about the socket that listens.
     public init(of socket: Int32) throws(Failure) {
         var (user, group) = (uid_t(), gid_t())
-        guard getpeereid(socket, &user, &group) == 0 else { throw Failure(posix()) }
+        guard getpeereid(socket, &user, &group) == 0 else {
+            if [ENOTCONN, ECONNRESET, EINVAL].contains(errno) {
+                throw Failure(.refused, "it left before anybody asked who it was")
+            }
+            throw Failure(posix())
+        }
         var process = pid_t()
         var size = socklen_t(MemoryLayout<pid_t>.size)
         let isKnown = getsockopt(socket, SOL_LOCAL, LOCAL_PEERPID, &process, &size) == 0

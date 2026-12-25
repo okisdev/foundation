@@ -48,6 +48,7 @@ interface Action {
   at: number;
   leaves?: number;
   ask?: boolean;
+  insteadOf?: string;
   signIn?: Named;
   signOut?: boolean;
   look?: boolean;
@@ -166,14 +167,22 @@ cases<KeepCase>(
     const device = { issuer: "https://provider.test", clientId: "app", fetch };
     const login = await openLogin(slot, { peer: "provider", device, within, early, lock: null });
 
+    // Every login that somebody can have used so far.
+    const known = stored ? [credentials(stored)] : [];
+
     const run = async (action: Action): Promise<Answer> => {
-      only(action, ["at", "leaves", "ask", "signIn", "signOut", "look", "elsewhere"]);
+      only(action, ["at", "leaves", "ask", "insteadOf", "signIn", "signOut", "look", "elsewhere"]);
       if (action.look) return { login: nameIn(await slot.read()) };
       if (action.elsewhere) {
         slot.elsewhere(JSON.stringify({ version: 1, data: credentials(action.elsewhere) }));
         return {};
       }
-      if (action.ask) return { login: (await login.current())?.tokens.refreshToken ?? null };
+      if (action.ask || action.insteadOf) {
+        const used = known.find(({ tokens }) => tokens.refreshToken === action.insteadOf);
+        const answer = await (action.ask ? login.current() : login.insteadOf(used!));
+        if (answer) known.push(answer);
+        return { login: answer?.tokens.refreshToken ?? null };
+      }
       await (action.signIn ? login.signIn(credentials(action.signIn)) : login.signOut());
       return {};
     };

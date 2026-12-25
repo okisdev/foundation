@@ -58,10 +58,10 @@ impl Identity {
     }
 }
 
-#[cfg(feature = "async")]
+#[cfg(all(feature = "async", unix))]
 pub use caller::{Caller, accept, me};
 
-#[cfg(feature = "async")]
+#[cfg(all(feature = "async", unix))]
 mod caller {
     use tokio::net::{UnixListener, UnixStream};
 
@@ -109,11 +109,15 @@ mod caller {
 
     /// Takes the next connection of the user who owns the service, usually [`me`].
     ///
-    /// Another user's connection is closed and reported as `refused`, and the service goes on accepting. Any other failure means that the listener itself is in trouble.
+    /// The connection of another user, or of one that left before the system could say who it was, is closed and reported as `refused`, and the service goes on accepting. Any other failure means that the listener itself is in trouble.
     #[expect(clippy::disallowed_methods, reason = "this is the way through")]
     pub async fn accept(listener: &UnixListener, owner: u32) -> Result<UnixStream, Failure> {
         let (stream, _) = listener.accept().await?;
-        Caller::of(&stream)?.must_be(owner)?;
+        // One that has left already is no trouble of the listener either.
+        let caller = Caller::of(&stream).map_err(|failure| {
+            Failure::refused(format!("nobody knows who called: {}", failure.reason))
+        })?;
+        caller.must_be(owner)?;
         Ok(stream)
     }
 

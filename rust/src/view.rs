@@ -69,16 +69,20 @@ impl<T> View<T> {
         }
     }
 
-    /// The answer arrives.
+    /// The answer arrives. A failure keeps the last value, unless it says that this person may not see it, see [`Failure::denied`].
     pub fn settle(self, answer: Result<T, Failure>) -> Self {
         match (self, answer) {
             (Self::Off { reason }, _) => Self::Off { reason },
             (_, Ok(value)) => Self::Ready { value },
-            (Self::Ready { value } | Self::Stale { value, .. }, Err(failure)) => Self::Stale {
-                value,
-                reason: failure.to_string(),
-            },
-            (Self::Loading { .. } | Self::Failed { .. }, Err(failure)) => Self::Failed {
+            (Self::Ready { value } | Self::Stale { value, .. }, Err(failure))
+                if !failure.is_denied() =>
+            {
+                Self::Stale {
+                    value,
+                    reason: failure.to_string(),
+                }
+            }
+            (_, Err(failure)) => Self::Failed {
                 reason: failure.to_string(),
             },
         }

@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.0.4
+
+- a seventh boundary, link: a connection that stays open, with a server, a helper program or another device. both sides agree on a version first, every question gets one answer, a silent link ends, and whoever opens one catches up before it hears any news. the messages are the same in every language, so one end can be rust and the other swift
+- an eighth boundary, delivery: what has to arrive is saved before it is sent, each item is settled by itself, a repeat can be told by its id, and what cannot arrive stays where somebody sees it. it also says which periods are due for something that runs each day
+- a ninth boundary, service: the size and the deadline of what arrives, tries that are counted before they are judged, signed messages, requests that are done once, and what the one who asked hears about a failure
+- calls that share a `Pace` all respect a wait that the peer named
+- the lines of an answer over the network can be followed like those of a program, and a letter that arrives in two pieces stays one letter
+- a large file is loaded straight to the disk, with a longest silence, a largest size and a digest, and takes its place only when it is whole
+- a request that holds a secret can refuse to be sent on to another address
+- a database is brought forward one version at a time, and one of a newer version is refused and left alone
+- a program can be followed line by line, for as long as somebody reads, with a longest silence in place of a deadline: `Program::lines` in rust, `follow` in typescript, `lines` in swift. it waits while nobody reads
+- a program that has to stop is asked to end first and can tidy up. what still runs 2 seconds later, or when the calling process ends, is ended by force, and nobody waits for that
+- a program can get input, and the caller can accept statuses besides zero. the output holds the status
+- when a service refuses an access token that still had time left, a `Login` gives another one in its place, refreshed once for everyone: `instead_of` in rust, `insteadOf` in typescript, `current(insteadOf:)` in swift
+- a refresh that brings back an access token that has already ended is repeated once, and such a token is never handed out
+- a value that a person may not see any more goes away instead of staying as an old one. a request that is answered with 401 or 403 says so by itself
+- swift: an item of the keychain cannot be brought to another device with a backup. one that was stored before changes with its next write. the login keychain of a mac has no such setting
+- rust: `Program::run_blocking` for code that is not async
+- rust: everything but programs and the callers of a local socket works on windows
+- the swiftlint rule for work finds only loops over something that can fail, and no longer those that follow a value of the app or count time
+- breaking: work counts as recovered after ten minutes and no longer after one, so work that dies every two minutes is given up in the end. the wait still becomes short again after one minute
+- breaking: `replace` keeps the permissions of the file it replaces
+- breaking: `Output` has a new field, `status`
+
 ## 0.0.3
 
 - a swift package for macos, ios and watchos. it follows all six boundaries and runs the same cases as rust and typescript

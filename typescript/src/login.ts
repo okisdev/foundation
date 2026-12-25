@@ -14,9 +14,8 @@ import {
 import { createLoginKeeper, type LoginKeeper } from "authical/keeper";
 
 import { checkTime } from "./call.ts";
-import { Failure } from "./failure.ts";
-import { unreachable } from "./request.ts";
-import { type Format, openStore, type Slot } from "./state.ts";
+import { Failure, unreachable } from "./failure.ts";
+import { type Format, openStore, type Slot, type Store } from "./state.ts";
 
 /**
  * Runs `step` while nobody else who shares the login runs one of the same `name`, and throws when it gives up waiting.
@@ -78,12 +77,19 @@ export async function openLogin(slot: Slot, options: LoginOptions): Promise<Logi
   return new Login(slot, options, setAside);
 }
 
+function hasTimeLeft({ tokens }: DeviceCredentials): boolean {
+  return tokens.accessTokenExpiresAt > Date.now();
+}
+
 /** The one login of an app. */
 export class Login {
   /** Signs a person in: `start` answers the code to show, and `wait` the login once the person has approved it. */
   readonly device: DeviceLogin;
   readonly #peer: string;
   readonly #keeper: LoginKeeper;
+  readonly #open: () => Promise<Store<DeviceCredentials | null>>;
+  /** An access token that a service refused, and why there is no other one yet. */
+  #refused: { token: string; error: unknown } | undefined;
   #setAside: string | undefined;
 
   /** Use {@link openLogin}. */
@@ -97,8 +103,21 @@ export class Login {
       this.#setAside = store.setAside ?? this.#setAside;
       return store;
     };
+    this.#open = open;
+    const { device: provider } = this;
     this.#keeper = createLoginKeeper({
-      login: this.device,
+      login: {
+        ...provider,
+        isFresh: (login) => !this.#isRefused(login) && provider.isFresh(login),
+        refresh: async (login) => {
+          try {
+            return await provider.refresh(login);
+          } catch (error) {
+            if (this.#isRefused(login)) this.#refused!.error = error;
+            throw error;
+          }
+        },
+      },
       // A sign-out that stops waiting for a refresh ends the wrong token, and a refresh is two requests at most.
       waitMs: 2 * within + TIME_TO_STORE,
       store: {
@@ -121,7 +140,24 @@ export class Login {
    * An outage leaves the login in use until its access token ends, and is a {@link Failure} after that. Only the provider ends a login.
    */
   current(): Promise<DeviceCredentials | null> {
-    return this.#try(() => this.#keeper.fresh());
+    return this.#try(() => this.#usable());
+  }
+
+  /**
+   * The login to use in place of one whose access token a service refused, although it had time left.
+   *
+   * It is refreshed first, unless that happened already. During an outage this fails, and so does {@link Login.current}, because the refused token is of no use. Ask once for each refusal: a service that refuses the new token too refuses the person and not the token.
+   */
+  insteadOf(refused: DeviceCredentials): Promise<DeviceCredentials | null> {
+    return this.#try(async () => {
+      const { accessToken: token } = refused.tokens;
+      const held = (await this.#open()).value;
+      if (held?.tokens.accessToken === token && this.#refused?.token !== token) {
+        const error = new Failure("refused", "its access token was refused, and it cannot be refreshed");
+        this.#refused = { token, error };
+      }
+      return this.#usable();
+    });
   }
 
   /** Stores the login of a person who has just signed in, in place of the one before. */
@@ -132,6 +168,21 @@ export class Login {
   /** Forgets the login, and then ends it at the provider. When only the second fails, nobody is signed in here any more. */
   signOut(): Promise<void> {
     return this.#try(() => this.#keeper.signOut());
+  }
+
+  #isRefused(login: DeviceCredentials): boolean {
+    return login.tokens.accessToken === this.#refused?.token;
+  }
+
+  async #usable(): Promise<DeviceCredentials | null> {
+    const login = await this.#keeper.fresh();
+    // The keeper answers with the old one during an outage, for as long as that has time left.
+    if (login && this.#isRefused(login)) throw this.#refused!.error;
+    if (!login || hasTimeLeft(login)) return login;
+    // A refresh brought back a token that has already ended. It is stored, so this spends the newest one.
+    const again = await this.#keeper.fresh();
+    if (!again || hasTimeLeft(again)) return again;
+    throw new Failure("broken", "it was refreshed twice, and its access token had already ended");
   }
 
   async #try<R>(step: () => Promise<R>): Promise<R> {

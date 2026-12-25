@@ -3,12 +3,18 @@ use std::{
     time::Duration,
 };
 
-const FIRST: u64 = 100;
+const FIRST: Duration = Duration::from_millis(100);
 
 /// The wait after the given failure in a row: 100 ms doubling up to `longest`, at a random length between half of that and all of it.
 pub(crate) fn wait(failures: u32, longest: Duration) -> Duration {
-    let longest = u64::try_from(longest.as_millis()).unwrap_or(u64::MAX);
-    let full = FIRST
+    wait_from(FIRST, failures, longest)
+}
+
+/// The same with another first wait.
+pub(crate) fn wait_from(first: Duration, failures: u32, longest: Duration) -> Duration {
+    let millis = |time: Duration| u64::try_from(time.as_millis()).unwrap_or(u64::MAX);
+    let longest = millis(longest);
+    let full = millis(first)
         .saturating_mul(1u64 << failures.saturating_sub(1).min(32))
         .min(longest);
     let half = full / 2;

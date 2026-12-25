@@ -35,6 +35,17 @@ pub struct Failure {
     pub attempts: u32,
     #[serde(skip)]
     pub(crate) retry_after: Option<Duration>,
+    #[serde(skip)]
+    mark: Option<Mark>,
+}
+
+/// What a kind does not tell. It stays in this process, because the JSON of a failure has no room for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mark {
+    Denied,
+    Busy,
+    /// Nobody chose its words for others to read.
+    Raw,
 }
 
 impl Failure {
@@ -46,6 +57,7 @@ impl Failure {
             reason: String::new(),
             attempts: 0,
             retry_after: None,
+            mark: None,
         }
         .because(reason)
     }
@@ -69,6 +81,45 @@ impl Failure {
         Self::new(Kind::Refused, reason)
     }
 
+    /// The peer said no because of who asked. A [`View`](crate::View) does not go on showing its value after that.
+    pub fn denied(reason: impl Into<String>) -> Self {
+        Self {
+            mark: Some(Mark::Denied),
+            ..Self::refused(reason)
+        }
+    }
+
+    /// Whether it was refused because of who asked. A failure that came from another process does not know.
+    pub fn is_denied(&self) -> bool {
+        self.mark == Some(Mark::Denied)
+    }
+
+    /// The caller asked too often, and may come back after this long.
+    pub fn busy(reason: impl Into<String>, wait: Duration) -> Self {
+        Self {
+            mark: Some(Mark::Busy),
+            ..Self::unavailable(reason).retry_after(wait)
+        }
+    }
+
+    /// Whether the caller asked too often. A failure that came from another process does not know.
+    pub fn is_busy(&self) -> bool {
+        self.mark == Some(Mark::Busy)
+    }
+
+    /// Marks it as one that says so about the person, for one that came from another process.
+    #[cfg(feature = "async")]
+    pub(crate) fn marked_denied(mut self) -> Self {
+        self.mark = Some(Mark::Denied);
+        self
+    }
+
+    /// Whether it is an error of the system, whose words may tell too much.
+    #[cfg(feature = "async")]
+    pub(crate) fn is_raw(&self) -> bool {
+        self.mark == Some(Mark::Raw)
+    }
+
     /// The peer's answer makes no sense.
     pub fn broken(reason: impl Into<String>) -> Self {
         Self::new(Kind::Broken, reason)
@@ -78,6 +129,21 @@ impl Failure {
     pub fn retry_after(mut self, wait: Duration) -> Self {
         self.retry_after = Some(wait);
         self
+    }
+
+    /// The least time to wait before trying again, when the peer named one.
+    pub fn named_wait(&self) -> Option<Duration> {
+        self.retry_after
+    }
+
+    /// What is left of it once it was stored.
+    #[cfg(feature = "async")]
+    pub(crate) fn stored(self) -> Self {
+        Self {
+            retry_after: None,
+            mark: None,
+            ..self
+        }
     }
 
     /// Names the peer, unless a call further in already did.
@@ -112,6 +178,9 @@ impl From<io::Error> for Failure {
             io::ErrorKind::InvalidData => Kind::Broken,
             _ => Kind::Unavailable,
         };
-        Self::new(kind, error.to_string())
+        Self {
+            mark: Some(Mark::Raw),
+            ..Self::new(kind, error.to_string())
+        }
     }
 }

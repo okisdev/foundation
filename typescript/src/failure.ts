@@ -35,6 +35,10 @@ export interface FailureDetails {
   attempts?: number;
   /** The least time to wait before trying again, in milliseconds, when the peer named one. */
   retryAfter?: number;
+  /** What a refusal or an outage is about: a person was `denied`, or the caller was too `busy` asking. It decides what happens next, and is not part of the JSON. */
+  about?: "denied" | "busy" | undefined;
+  /** Says that its reason was written by the system or another package, and not for the one who asked a service. {@link Failure.from} says so. */
+  raw?: boolean;
   cause?: unknown;
 }
 
@@ -47,9 +51,11 @@ export class Failure extends Error {
   readonly reason: string;
   readonly attempts: number;
   readonly retryAfter: number | undefined;
+  readonly about: "denied" | "busy" | undefined;
+  readonly raw: boolean;
 
   constructor(kind: Kind, reason: string, details: FailureDetails = {}) {
-    const { peer = "", attempts = 0, retryAfter, cause } = details;
+    const { peer = "", attempts = 0, retryAfter, about, raw = false, cause } = details;
     const cut =
       reason.length > LONGEST_REASON ? Array.from(reason).slice(0, LONGEST_REASON).join("") : reason;
     super(peer ? `${peer}: ${cut}` : cut, cause === undefined ? undefined : { cause });
@@ -58,6 +64,8 @@ export class Failure extends Error {
     this.reason = cut;
     this.attempts = attempts;
     this.retryAfter = retryAfter !== undefined && retryAfter >= 0 ? retryAfter : undefined;
+    this.about = about;
+    this.raw = raw;
   }
 
   /** Turns anything that was thrown into a failure. What nobody expected is `broken` and keeps its cause. */
@@ -69,14 +77,14 @@ export class Failure extends Error {
     const kind =
       ENDED.get(name) ??
       (PASSING.has(code) ? "unavailable" : FINAL.has(code) ? "refused" : (kindOfStatus(error) ?? "broken"));
-    return new Failure(kind, reason, { cause: error });
+    return new Failure(kind, reason, { about: aboutOf(statusOf(error)), raw: true, cause: error });
   }
 
   /** Names the peer, unless a call further in already did. */
   by(peer: string, attempts: number): Failure {
     if (this.peer) return this;
-    const details = { peer, attempts, cause: this.cause ?? this };
-    const { retryAfter } = this;
+    const { retryAfter, about, raw } = this;
+    const details = { peer, attempts, about, raw, cause: this.cause ?? this };
     return new Failure(
       this.kind,
       this.reason,
@@ -94,10 +102,20 @@ export function kindOf(status: number): "unavailable" | "refused" {
   return status >= 500 || status === 408 || status === 425 || status === 429 ? "unavailable" : "refused";
 }
 
+/** The person has to sign in, or may not see this. */
+export function aboutOf(status: number | undefined): "denied" | undefined {
+  return status === 401 || status === 403 ? "denied" : undefined;
+}
+
 /** Clients of HTTP services throw errors of their own that hold the status of the answer. */
-function kindOfStatus(error: unknown): Kind | undefined {
+function statusOf(error: unknown): number | undefined {
   if (!(error instanceof Error) || !("status" in error) || typeof error.status !== "number") return undefined;
-  return error.status >= 400 && error.status < 600 ? kindOf(error.status) : undefined;
+  return error.status >= 400 && error.status < 600 ? error.status : undefined;
+}
+
+function kindOfStatus(error: unknown): Kind | undefined {
+  const status = statusOf(error);
+  return status === undefined ? undefined : kindOf(status);
 }
 
 function codeOf(error: unknown): string {
@@ -112,4 +130,28 @@ export function wordsOf(error: unknown): string {
   if (error.message) return error.message;
   const [first] = error instanceof AggregateError ? (error.errors as unknown[]) : [];
   return (first === undefined ? "" : wordsOf(first)) || codeOf(error) || error.name;
+}
+
+/** The network was away. What it says about that is often in the cause. */
+export function unreachable(error: unknown): Failure {
+  const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+  return new Failure("unavailable", wordsOf(cause), { raw: true, cause: error });
+}
+
+/** What was open broke off. It breaks in more ways than anyone has a name for. */
+export function severed(error: unknown): Failure {
+  const failure = Failure.from(error);
+  return failure.kind === "broken" && !(error instanceof Failure) ? unreachable(error) : failure;
+}
+
+const KINDS: readonly Kind[] = ["timeout", "unavailable", "refused", "too_large", "broken", "cancelled"];
+
+/** Reads the JSON of a failure that another program sent, or nothing when it is none. */
+export function parseFailure(data: unknown, isDenied = false): Failure | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { kind, peer, reason, attempts }: Record<string, unknown> = { ...data };
+  if (typeof peer !== "string" || typeof reason !== "string" || typeof attempts !== "number")
+    return undefined;
+  const known = KINDS.find((one) => one === kind);
+  return known && new Failure(known, reason, { peer, attempts, about: isDenied ? "denied" : undefined });
 }

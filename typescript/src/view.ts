@@ -29,12 +29,13 @@ export function load<T>(view: View<T>, until: number): View<T> {
   return view.state === "failed" ? { state: "loading", until } : view;
 }
 
-/** The answer arrives. */
+/** The answer arrives. A failure that says that this person may not see the value takes it away. */
 export function settle<T>(view: View<T>, answer: { value: T } | { failure: Failure }): View<T> {
   if (view.state === "off") return view;
   if ("value" in answer) return { state: "ready", value: answer.value };
   const reason = answer.failure.message;
-  if (view.state === "ready" || view.state === "stale") {
+  const isShown = view.state === "ready" || view.state === "stale";
+  if (isShown && answer.failure.about !== "denied") {
     return { state: "stale", value: view.value, reason };
   }
   return { state: "failed", reason };

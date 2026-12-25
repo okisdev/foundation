@@ -19,7 +19,15 @@ import { runInNewContext } from "node:vm";
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { Failure, openStore, type Slot, type Texts, textSlot, type World } from "../src/index.ts";
+import {
+  bringForward,
+  Failure,
+  openStore,
+  type Slot,
+  type Texts,
+  textSlot,
+  type World,
+} from "../src/index.ts";
 import { fileSlot, replace } from "../src/node/index.ts";
 import { FORMAT, type Name } from "./name.ts";
 import { cases, type ExpectedFailure, expectFailure, outcome } from "./standard.ts";
@@ -85,6 +93,56 @@ cases<FileCase>(
     if (expected.private) expect(statSync(real).mode & 0o077).toBe(0);
     if (expected.linked) expect(lstatSync(path).isSymbolicLink()).toBe(true);
     expect(readdirSync(folder).filter((name) => name.endsWith(".new"))).toEqual([]);
+  },
+);
+
+interface ReplaceCase {
+  mode: string | null;
+  expect: { mode: string };
+}
+
+cases<ReplaceCase>("state", "replace", { case: ["mode"], expect: ["mode"] }, async (given) => {
+  const path = join(folder, "own.txt");
+  if (given.mode !== null) {
+    writeFileSync(path, "old");
+    chmodSync(path, Number.parseInt(given.mode, 8));
+  }
+  await replace(path, "new");
+  expect(readFileSync(path, "utf8")).toBe("new");
+  expect((statSync(path).mode & 0o777).toString(8)).toBe(given.expect.mode);
+});
+
+interface VersionsCase {
+  found: number;
+  newest: number;
+  fails?: number;
+  forgets?: number;
+  elsewhere?: number;
+  expect: { version: number; steps: number[]; failure?: ExpectedFailure };
+}
+
+cases<VersionsCase>(
+  "state",
+  "versions",
+  { case: ["found", "newest", "fails", "forgets", "elsewhere"], expect: ["version", "steps", "failure"] },
+  async ({ found, newest, fails, forgets, elsewhere, expect: expected }) => {
+    let version = found;
+    const steps: number[] = [];
+    const running = bringForward("database", newest, {
+      version: async () => version,
+      step: async (to) => {
+        if (elsewhere !== undefined && version < elsewhere) {
+          version = elsewhere;
+          throw new Failure("refused", "table exists");
+        }
+        if (to === fails) throw new Failure("refused", "no such table");
+        if (to === forgets) return;
+        version = to;
+        steps.push(to);
+      },
+    });
+    expectFailure((await outcome(running)).error, expected.failure);
+    expect([version, steps]).toEqual([expected.version, expected.steps]);
   },
 );
 

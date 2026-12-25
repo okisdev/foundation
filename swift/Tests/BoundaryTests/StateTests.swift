@@ -189,13 +189,52 @@ struct Measured: Stored {
     }
 }
 
+/// A place that takes its time to save.
+private final class SleepingSlot: Slot {
+    let name = "sleeping"
+    let isSaving = Once<Void>()
+    let gate = DispatchSemaphore(value: 0)
+
+    func read() -> Data? { nil }
+    func write(_: Data) {
+        isSaving.settle(())
+        gate.wait()
+    }
+    func setAside() -> String { name }
+}
+
+@Test func `whoever reads a value does not wait for a save`() async throws {
+    let slot = SleepingSlot()
+    let store = try Store(slot, initial: new)
+    let saving = Task.detached { try store.set(Named(name: "b")) }
+    await slot.isSaving.wait()
+    let read = Once<String>()
+    Thread.detachNewThread { read.settle(store.value.name) }
+    #expect(await read.wait(within: .seconds(10)) == "new")
+    slot.gate.signal()
+    try await saving.value
+    #expect(store.value.name == "b")
+}
+
+@Test func `a change can read the store`() async throws {
+    try await withFolder { folder in
+        let store = try Store(FileSlot(folder.appending(path: "a.json")), initial: new)
+        try store.update { $0.name = store.value.name + "er" }
+        #expect(store.value.name == "newer")
+    }
+}
+
 @Test func `of many changes at once none is lost`() async throws {
     try await withFolder { folder in
         let slot = FileSlot(folder.appending(path: "count.json"))
         let store = try Store(slot, initial: Measured(size: 0))
-        await withTaskGroup { group in
-            for _ in 0..<50 {
-                group.addTask { #expect(await outcome { try store.update { $0.size += 1 } }.failure == nil) }
+        // On threads of its own, because each save waits for the disk, and all of them would take every thread that tasks have.
+        await withCheckedContinuation { done in
+            Thread.detachNewThread {
+                DispatchQueue.concurrentPerform(iterations: 50) { _ in
+                    #expect(throws: Never.self) { try store.update { $0.size += 1 } }
+                }
+                done.resume()
             }
         }
         #expect(try Store(slot, initial: Measured(size: 0)).value.size == 50)
@@ -243,6 +282,12 @@ struct Measured: Stored {
     #expect(store.value == new)
     #expect(defaults.string(forKey: try #require(store.setAside)) == "not data")
     #expect(defaults.object(forKey: "name") == nil)
+}
+
+/// The keychain itself is out of reach here, because it wants an app that is signed.
+@Test func `a keychain item stays on this device`() {
+    let written = KeychainSlot(service: "service", account: "name").attributes(Data())
+    #expect(written[kSecAttrAccessible] as? String == kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
 }
 
 #if os(macOS)
@@ -308,6 +353,91 @@ func crash(_ one: Case<CrashCase>) async throws {
     }
 }
 #endif
+
+struct ReplaceCase: Checked {
+    static let known: Set = ["mode", "expect"]
+    static let parts: [String: any Checked.Type] = ["expect": Expect.self]
+    let mode: String?
+    let expect: Expect
+
+    struct Expect: Checked {
+        static let known: Set = ["mode"]
+        let mode: String
+    }
+}
+
+@Test(arguments: try cases("state", "replace", ReplaceCase.self))
+func replaces(_ one: Case<ReplaceCase>) async throws {
+    let given = one.fields
+    try await withFolder { folder in
+        let url = folder.appending(path: "a.txt")
+        if let mode = given.mode {
+            try replace(url, with: Data("old".utf8))
+            #expect(chmod(url.path, try #require(mode_t(mode, radix: 8))) == 0)
+        }
+        try replace(url, with: Data("new".utf8))
+        var status = stat()
+        #expect(stat(url.path, &status) == 0)
+        #expect(String(status.st_mode & 0o777, radix: 8) == given.expect.mode)
+        #expect(try Data(contentsOf: url) == Data("new".utf8))
+    }
+}
+
+@Test func `a stored value is private again after its next save`() async throws {
+    try await withFolder { folder in
+        let url = folder.appending(path: "a.json")
+        let store = try Store(FileSlot(url), initial: new)
+        try store.set(Named(name: "b"))
+        chmod(url.path, 0o644)
+        try store.set(Named(name: "c"))
+        var status = stat()
+        #expect(stat(url.path, &status) == 0 && status.st_mode & 0o777 == 0o600)
+    }
+}
+
+struct VersionsCase: Checked {
+    static let known: Set = ["found", "newest", "fails", "forgets", "elsewhere", "expect"]
+    static let parts: [String: any Checked.Type] = ["expect": Expect.self]
+    let found: Int
+    let newest: Int
+    let fails: Int?
+    let forgets: Int?
+    let elsewhere: Int?
+    let expect: Expect
+
+    struct Expect: Checked {
+        static let known: Set = ["version", "steps", "failure"]
+        static let parts: [String: any Checked.Type] = ["failure": ExpectedFailure.self]
+        let version: Int
+        let steps: [Int]
+        let failure: ExpectedFailure?
+    }
+}
+
+@Test(arguments: try cases("state", "versions", VersionsCase.self))
+func versions(_ one: Case<VersionsCase>) async throws {
+    let given = one.fields
+    var (stored, steps, asked) = (given.found, [Int](), 0)
+    let failure = await outcome {
+        try await bringForward("the library", to: given.newest) {
+            stored
+        } step: { version in
+            asked += 1
+            try #require(asked < 100, "it goes on for ever")
+            if let elsewhere = given.elsewhere, asked == 1 {
+                stored = elsewhere
+                throw Failure(.unavailable, "the database is locked")
+            }
+            if version == given.fails { throw Failure(.refused, "no such table") }
+            if version == given.forgets { return }
+            stored = version
+            steps.append(version)
+        }
+    }.failure
+    expect(failure, given.expect.failure)
+    #expect(stored == given.expect.version)
+    #expect(steps == given.expect.steps)
+}
 
 struct ReconcileCase: Checked {
     static let known: Set = ["wanted", "wantedStored", "actual", "fails", "passes", "expect"]

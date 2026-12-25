@@ -1,7 +1,7 @@
 {
   "name": "@okisdev/foundation",
-  "version": "0.0.3",
-  "description": "Calls, work, state, identity, logins, and views that cannot be used without deciding how they fail.",
+  "version": "0.0.4",
+  "description": "Calls, work, state, identity, logins, links, deliveries, services, and views that cannot be used without deciding how they fail.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -22,6 +22,10 @@
     "./login": {
       "types": "./dist/login.d.ts",
       "default": "./dist/login.js"
+    },
+    "./service": {
+      "types": "./dist/service/index.d.ts",
+      "default": "./dist/service/index.js"
     },
     "./web": {
       "types": "./dist/web/index.d.ts",

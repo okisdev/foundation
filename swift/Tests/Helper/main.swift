@@ -24,6 +24,25 @@ case "ignore":
     } catch {
         print(error.kind.rawValue)
     }
+case "talk":
+    // The other end of a link, over its input and output.
+    let link = try await Link(
+        "the parent", over: LineWire.standard(limit: 1_000_000), versions: [1, 2], within: .seconds(60),
+        quiet: .seconds(60), catchUp: nil,
+        answer: { question in
+            if question == "die" {
+                try? FileHandle.standardError.write(contentsOf: Data("no memory left".utf8))
+                exit(3)
+            }
+            if question == "secret" { throw Failure(.refused, "only the owner may ask this", isDenied: true) }
+            return ["heard": question]
+        }, news: nil)
+    try await link.tell("ready", within: .seconds(60))
+    try? await link.ended()
+case "leave":
+    // Gives up on a program that ignores it, and ends.
+    let program = Program("sh", ["-c", "trap '' TERM; while :; do sleep 0.1; done", arguments[2]])
+    do { _ = try await program.run(within: .milliseconds(300), limit: 9) } catch { print(error.kind.rawValue) }
 #endif
 default: fatalError("nobody knows \(arguments[1])")
 }

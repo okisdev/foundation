@@ -40,6 +40,36 @@ func caller(_ one: Case<CallerCase>) async {
     #expect(throws: Failure.self) { try Caller(of: -1) }
 }
 
+@Test func `a caller that has left is known or refused, and never a failure of the listener`() async throws {
+    try await withFolder { folder in
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        // A short name, because a longer one does not fit.
+        let path = "/tmp/\(UUID().uuidString.prefix(8))"
+        defer { unlink(path) }
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8) }
+        let size = socklen_t(MemoryLayout<sockaddr_un>.size)
+        func reach(_ step: (UnsafePointer<sockaddr>) -> Int32) -> Bool {
+            withUnsafePointer(to: address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { step($0) == 0 }
+            }
+        }
+        let (listener, one, other) = (
+            socket(AF_UNIX, SOCK_STREAM, 0), socket(AF_UNIX, SOCK_STREAM, 0), socket(AF_UNIX, SOCK_STREAM, 0)
+        )
+        try #require(reach { bind(listener, $0, size) } && listen(listener, 2) == 0)
+        try #require(reach { connect(one, $0, size) })
+        close(one)
+        try #require(reach { connect(other, $0, size) })
+        let (gone, there) = (accept(listener, nil, nil), accept(listener, nil, nil))
+        defer { [listener, other, gone, there].forEach { close($0) } }
+        // The system may still know who it was.
+        let left = await outcome { try Caller(of: gone) }
+        #expect(left.value?.user == geteuid() || left.failure?.kind == .refused)
+        #expect(try Caller(of: there).user == geteuid())
+    }
+}
+
 @Test func `keys that cannot be read do not make a token bad`() async {
     #expect(await outcome { try await accept("accounts") { "person" } }.value == "person")
     #expect(await outcome { try await accept("accounts") { String?.none } }.failure?.kind == .refused)

@@ -6,11 +6,14 @@ A call without a deadline hangs. A task that dies in the background stays dead. 
 
 | Boundary | What it decides | Rust | TypeScript | Swift |
 | --- | --- | --- | --- | --- |
-| [Call](standard/call.md) | How long to wait, what to try again, how much to read | `Call`, `Program` | `call`, `request`, `program` | `call`, `request`, `Program` |
+| [Call](standard/call.md) | How long to wait, what to try again, how much to read | `Call`, `Program`, `call::lines`, `call::download` | `call`, `request`, `requestLines`, `download`, `program`, `follow` | `call`, `request`, `requestLines`, `download`, `Program` |
 | [Work](standard/work.md) | Who notices that it died or hangs, what then, and what it cannot run without | `Work`, `work::queue` | `work`, `need`, `Queue` | `work`, `Need`, `Queue` |
-| [State](standard/state.md) | What is true after a crash or an update | `Store` | `openStore` | `Store` |
+| [State](standard/state.md) | What is true after a crash or an update | `Store`, `replace`, `bring_forward` | `openStore`, `replace`, `bringForward` | `Store`, `replace`, `bringForward` |
 | [Identity](standard/identity.md) | Who this is, and what it may reach | `Identity`, `identity::accept` | `compare`, and `accept` for a token | `Identity`, `Caller`, `accept` |
 | [Login](standard/login.md) | Whether someone is still signed in, and who may end that | `Login` | `openLogin` | `Login` |
+| [Link](standard/link.md) | Whether both ends understand each other, when a silent connection has ended, and what was missed | `Link` | `openLink` | `Link` |
+| [Delivery](standard/delivery.md) | What still has to arrive, and what never did | `delivery::deliver`, `Outbox` | `deliver`, `openOutbox`, `periods` | `deliver`, `Outbox`, `periods` |
+| [Service](standard/service.md) | Who may ask, how much and how often, and what they hear | `service` | `/service` | |
 | [View](standard/view.md) | What a person sees meanwhile, and how a window or a client stays up to date | `View`, `Latest` | `View`, `view`, `Latest` | `Shown`, `Latest` |
 
 [CI](standard/ci.md) decides what is proven before a change is merged and before a version reaches people, and how long that takes. It is the same for every language: [two shared workflows](#check-and-release-it).
@@ -29,15 +32,15 @@ A template is copied once. From then on every copy has its own mistakes, and a f
 
 ```toml
 [dependencies]
-foundation = { git = "https://github.com/okisdev/foundation", tag = "v0.0.3" }
+foundation = { git = "https://github.com/okisdev/foundation", tag = "v0.0.4" }
 ```
 
-Copy [rust/clippy.toml](rust/clippy.toml) into the workspace and run Clippy with `-D warnings`. A raw connection, process, or file write then fails the build and names the type to use. Without an async runtime, add `default-features = false`, which leaves state, identity, and views. A `Login` needs two things from the app: how to talk to the provider, and the place that keeps the login, which can be a `Store`. Call its `close` before the program ends. macOS and Linux are supported.
+Copy [rust/clippy.toml](rust/clippy.toml) into the workspace and run Clippy with `-D warnings`. A raw connection, process, or file write then fails the build and names the type to use. Without an async runtime, add `default-features = false`, which leaves state, identity, and views. A `Login` needs two things from the app: how to talk to the provider, and the place that keeps the login, which can be a `Store`. Call its `close` before the program ends. The feature `download` adds loading a file with its digest. macOS and Linux are supported, and Windows without `Program`, Unix sockets, and the callers behind them.
 
 ### TypeScript
 
 ```sh
-pnpm add https://github.com/okisdev/foundation/releases/download/v0.0.3/okisdev-foundation-0.0.3.tgz
+pnpm add https://github.com/okisdev/foundation/releases/download/v0.0.4/okisdev-foundation-0.0.4.tgz
 pnpm add -D oxlint oxlint-tsgolint
 ```
 
@@ -52,7 +55,8 @@ That goes into `.oxlintrc.json`, and `oxlint --type-aware` runs in the check.
 | App | Part | What it adds |
 | --- | --- | --- |
 | Any app that a person signs in to | `/login` | `openLogin` keeps the login that [authical](https://github.com/assistant-ui/authical) got from a Better Auth provider, in any of the places below. Add it with `pnpm add authical` |
-| Service or command line, Node 24 or later | `/node` | `fileSlot` and `replace` for files, `program` for child processes |
+| Service or command line, Node 24 or later | `/node` | `fileSlot`, `replace`, and `download` for files, `program` and `follow` for child processes, `talk` and `stdioWire` for a link with one |
+| Service of any kind, a Worker included | `/service` | `receive` for a body with a limit, `Tries`, `verify` for signed messages, `once` for repeats, and `responseOf` for what the one who asked hears |
 | Web page | `/web` | `network` and `visible`, which work in a page can need. `localStorage` is a place for `textSlot` |
 | Electron | `/electron/main` | `serve` answers the calls of pages and says which page may call, `pageOf` brings back a page that crashed or hangs, `awake` and `network` |
 | | `/electron/preload`, `/electron/window` | `bridge` and `connect`, the way of a page to its app with a deadline, a way to cancel, and failures that keep their kind |
@@ -65,19 +69,26 @@ A service that receives a token checks it with `accept` and a verifier, such as 
 ### Swift
 
 ```swift
-.package(url: "https://github.com/okisdev/foundation", exact: "0.0.3")
+.package(url: "https://github.com/okisdev/foundation", exact: "0.0.4")
 ```
 
 The product and the module are called `Boundary`, because `Foundation` belongs to Apple. It supports macOS 15, iOS 18, and watchOS 11, and needs Swift 6.3. For the same reason a view is called `Shown`: SwiftUI has a `View`.
 
 - A `Store` keeps its value in a `FileSlot`, a `DefaultsSlot`, or a `KeychainSlot`, and a view of SwiftUI that reads it is drawn again when it changes.
 - A `Login` needs a `LoginProvider` of the app and one of those slots. Call its `close` before the process ends.
+- A `Link` goes over a `WebSocketWire`, a `LineWire` for a socket or the input and output of the program itself, or `Program.talk`.
 - `Program` is for macOS. `Need.network()` is everywhere but on a watch, which tells apps nothing about its network, and `Need.foreground()` where the system freezes an app in the background.
 
 Name the rules of [swift/swiftlint.yml](swift/swiftlint.yml) in the `.swiftlint.yml` of the app and run [SwiftLint](https://github.com/realm/SwiftLint) with `--strict`. A raw request, process, file write, or keychain item then fails the check and names the type to use.
 
 ```yml
-parent_config: https://raw.githubusercontent.com/okisdev/foundation/v0.0.3/swift/swiftlint.yml
+parent_config: .build/checkouts/foundation/swift/swiftlint.yml
+```
+
+That is the copy that comes with the package, so it always has the version of the package and needs no network. Run `swift package resolve` before the check. A project of Xcode keeps its packages elsewhere and names the address instead. SwiftLint then adds the folder of its cache to `.gitignore`.
+
+```yml
+parent_config: https://raw.githubusercontent.com/okisdev/foundation/v0.0.4/swift/swiftlint.yml
 ```
 
 How an app looks is not decided here. A design system answers that, and shows a `View` with its own components.
@@ -89,6 +100,7 @@ How an app looks is not decided here. A design system answers that, and shows a 
    | App | Example |
    | --- | --- |
    | Daemon or command line in Rust | [rust/examples/daemon.rs](rust/examples/daemon.rs) |
+   | Helper program that an app talks to, in Rust | [rust/examples/link.rs](rust/examples/link.rs) |
    | Service in TypeScript | [typescript/examples/service.ts](typescript/examples/service.ts) |
    | Mac, iPhone, or watch, in Swift | [swift/Examples/Folders](swift/Examples/Folders/main.swift) |
    | Electron | [typescript/examples/window](typescript/examples/window) |
@@ -97,7 +109,7 @@ How an app looks is not decided here. A design system answers that, and shows a 
 2. Turn the lint on and [add the CI](#check-and-release-it) before the first feature, so that no way around a boundary ever gets in.
 3. Put this line into the contributor rules of the app:
 
-   > Every call, background task, stored value, identity check, login, and shown state goes through [foundation](https://github.com/okisdev/foundation). Read its `standard/` before adding a boundary it does not cover.
+   > Every call, background task, stored value, identity check, login, open connection, delivery, answered request, and shown state goes through [foundation](https://github.com/okisdev/foundation). Read its `standard/` before adding a boundary it does not cover.
 
 ### An app that exists
 
@@ -106,6 +118,10 @@ How an app looks is not decided here. A design system answers that, and shows a 
 3. Stored data needs no conversion. JSON from before is version 0, and one step brings it forward.
 
 When an app needs something that is missing here, change it here first. A second copy is how this starts again.
+
+### Two programs that talk
+
+A [link](standard/link.md) sends the same messages in every language, so one end can be an app in Swift or Electron and the other a helper in Rust. The app starts it with `talk` and opens a `Link` over that. The helper opens its end over its own input and output. Over a network it is a WebSocket. Open the link inside of `work` that may be restarted any number of times, and it comes back by itself and catches up.
 
 ## Check and release it
 
@@ -127,7 +143,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: okisdev/foundation/.github/workflows/check.yml@<commit> # v0.0.3
+    uses: okisdev/foundation/.github/workflows/check.yml@<commit> # v0.0.4
     with:
       minutes: 10
       first: |
@@ -144,7 +160,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    uses: okisdev/foundation/.github/workflows/release.yml@<commit> # v0.0.3
+    uses: okisdev/foundation/.github/workflows/release.yml@<commit> # v0.0.4
     with:
       minutes: 10
       npm: true

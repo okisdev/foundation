@@ -3,6 +3,8 @@ import Security
 
 /// An item of the keychain that holds one stored value, such as a ``Login``. The person has to have unlocked the device once since it started.
 ///
+/// The item cannot be brought to another device, not with a backup either, because two devices with one login would spend its refresh token twice, and the provider can end the login for that. One that was stored without this keeps moving until the next write. The login keychain of a Mac has no such setting.
+///
 /// A keychain can ask the person for a password, and blocks its thread until there is an answer.
 public struct KeychainSlot: Slot {
     private let service: String
@@ -46,14 +48,20 @@ public struct KeychainSlot: Slot {
         return aside
     }
 
+    /// What a write sets, also on an item from before, which can still be one that moves to other devices.
+    func attributes(_ data: Data) -> [CFString: Any] {
+        // The login keychain does not know the second one.
+        isShared
+            ? [kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+            : [kSecValueData: data]
+    }
+
     private func write(_ data: Data, to account: String) throws {
-        let change = [kSecValueData: data] as CFDictionary
+        let attributes = attributes(data)
         // swiftlint:disable:next boundary_keychain - this is the way through
-        let status = SecItemUpdate(query(account) as CFDictionary, change)
+        let status = SecItemUpdate(query(account) as CFDictionary, attributes as CFDictionary)
         guard status == errSecItemNotFound else { return try check(status) }
-        var item = query(account)
-        item[kSecValueData] = data
-        item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlock
+        let item = query(account).merging(attributes) { $1 }
         // swiftlint:disable:next boundary_keychain - this is the way through
         try check(SecItemAdd(item as CFDictionary, nil))
     }

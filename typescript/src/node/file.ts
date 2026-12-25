@@ -1,9 +1,22 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, open, readFile, readlink, realpath, rename, rm } from "node:fs/promises";
+import {
+  type FileHandle,
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  readlink,
+  realpath,
+  rename,
+  rm,
+  stat,
+} from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 
 import { Failure } from "../failure.ts";
 import type { Slot } from "../state.ts";
+
+const PRIVATE = 0o600;
 
 /** A file that holds one stored value. */
 export function fileSlot(path: string): Slot {
@@ -16,7 +29,7 @@ export function fileSlot(path: string): Slot {
       });
       return bytes && textOf(bytes);
     },
-    write: (text) => replace(path, text),
+    write: (text) => put(path, PRIVATE, (file) => file.writeFile(text)),
     setAside: async () => {
       const target = await behind(path);
       let number = 1;
@@ -29,20 +42,31 @@ export function fileSlot(path: string): Slot {
 }
 
 /**
- * Replaces a file completely or not at all, for a format that is not a store. Only its owner can read it.
+ * Replaces a file completely or not at all, for a format that is not a store. It keeps the permissions it has, and a new one can be read by its owner only.
  *
  * The content goes to a new file beside it, reaches the disk, and takes its name.
  */
 export async function replace(path: string, content: string | Uint8Array): Promise<void> {
+  await put(path, undefined, (file) => file.writeFile(content));
+}
+
+/** Writes a new file beside the one at `path` and gives it that name once `write` is done. Without a mode it gets the one of the file before. */
+export async function put(
+  path: string,
+  mode: number | undefined,
+  write: (file: FileHandle) => Promise<void>,
+): Promise<void> {
   const target = await behind(path);
   const folder = dirname(target);
   await mkdir(folder, { recursive: true, mode: 0o700 });
   await using entry = await open(folder, "r");
   const next = `${target}.${randomUUID()}.new`;
-  const file = await open(next, "wx", 0o600);
+  const file = await open(next, "wx", PRIVATE);
   try {
     try {
-      await file.writeFile(content);
+      await write(file);
+      const wanted = mode ?? (await modeOf(target));
+      if (wanted !== PRIVATE) await file.chmod(wanted);
       await file.sync();
     } finally {
       await file.close();
@@ -54,6 +78,15 @@ export async function replace(path: string, content: string | Uint8Array): Promi
   }
   // From here on the new content is in place. Without this, a lost battery can bring the old one back, whole.
   await entry.sync().catch(() => {});
+}
+
+async function modeOf(path: string): Promise<number> {
+  try {
+    return (await stat(path)).mode & 0o777;
+  } catch (error) {
+    if (hasCode(error, "ENOENT")) return PRIVATE;
+    throw error;
+  }
 }
 
 /** The file a link leads to, even when that file does not exist yet. */

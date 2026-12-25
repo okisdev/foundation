@@ -41,11 +41,12 @@ struct KeepCase: Checked {
     }
 
     struct Action: Checked {
-        static let known: Set = ["at", "leaves", "ask", "signIn", "signOut", "look", "elsewhere"]
+        static let known: Set = ["at", "leaves", "ask", "insteadOf", "signIn", "signOut", "look", "elsewhere"]
         static let parts: [String: any Checked.Type] = ["signIn": Token.self, "elsewhere": Token.self]
         let at: Int
         let leaves: Int?
         let ask: Bool?
+        let insteadOf: String?
         let signIn: Token?
         let signOut: Bool?
         let look: Bool?
@@ -149,9 +150,22 @@ func keep(_ one: Case<KeepCase>) async throws {
         let login = try await Login(
             "provider", provider, in: slot, within: .milliseconds(given.within), early: .milliseconds(given.early))
 
-        @concurrent func run(_ action: KeepCase.Action) async throws -> String? {
+        // Every login that somebody can have used so far.
+        let known = Shared(given.stored.map { [$0] } ?? [])
+
+        @concurrent @Sendable func run(_ action: KeepCase.Action) async throws -> String? {
             if action.look == true { return try slot.login }
-            if action.ask == true { return try await login.current()?.name }
+            if action.ask == true || action.insteadOf != nil {
+                let used = known.withLock { $0.first { $0.name == action.insteadOf } }
+                let answer =
+                    if action.ask == true {
+                        try await login.current()
+                    } else {
+                        try await login.current(insteadOf: #require(used))
+                    }
+                if let answer { known.withLock { $0.append(answer) } }
+                return answer?.name
+            }
             if let other = action.elsewhere {
                 try slot.store(other.from(clock.now))
             } else if let new = action.signIn {
@@ -215,7 +229,7 @@ private let lasting = Token(name: "a", lasts: .max / 2)
 @Test func `a slow place does not keep a sign-out from ending the login`() async throws {
     let slot = SlowSlot(try MemorySlot(lasting))
     let provider = Provider([])
-    let login = try await Login("provider", provider, in: slot, within: .milliseconds(100), early: .zero)
+    let login = try await Login("provider", provider, in: slot, within: .seconds(1), early: .zero)
     let failure = await outcome { try await login.signOut() }.failure
     #expect(failure == Failure(.timeout, "the place that keeps the login does not answer").by("provider"))
     // Also when the task that closes it is cancelled.
@@ -227,12 +241,28 @@ private let lasting = Token(name: "a", lasts: .max / 2)
     #expect(provider.ended.withLock { $0 } == ["a"])
 }
 
+@Test func `closing waits for a sign-in that has begun`() async throws {
+    let slot = SlowSlot(try MemorySlot(nil))
+    let login = try await Login("provider", Provider([]), in: slot, within: .seconds(1), early: .zero)
+    #expect(await outcome { try await login.signIn(lasting) }.failure?.kind == .timeout)
+    let isClosed = Mutex(false)
+    let closing = Task {
+        await login.close()
+        isClosed.withLock { $0 = true }
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(!isClosed.withLock { $0 })
+    slot.gate.signal()
+    await closing.value
+    #expect(try slot.slot.login == "a")
+}
+
 @Test func `a refresh that ends while the place is busy is not lost`() async throws {
     let slot = SlowSlot(try MemorySlot(Token(name: "a", lasts: 0), fails: 1))
     let step = KeepCase.Step(
         after: 20, grants: Token(name: "b", lasts: .max / 4), over: nil, refuses: nil, away: nil, page: nil, hang: nil)
     let provider = Provider([step])
-    let login = try await Login("provider", provider, in: slot, within: .milliseconds(100), early: .zero)
+    let login = try await Login("provider", provider, in: slot, within: .seconds(1), early: .zero)
     async let asked = outcome { try await login.current() }
     async let signedIn = outcome { try await login.signIn(lasting) }
     #expect(await asked.failure?.kind == .timeout)

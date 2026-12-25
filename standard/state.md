@@ -6,7 +6,7 @@ State is anything that must still be true after the process ends: settings, a se
 
 ### state.1 A save happens completely or not at all
 
-A crash, a full disk, or a lost battery leaves the old content or the new content, never a part of either. A save that fails says so and changes nothing, in the file and in memory. A value that could not be read back, or that the format would change without a word, is refused before it is written. Saving what is already there writes nothing. Of two changes that one program makes at the same moment, the second starts from what the first one saved. A path that is a link stays one, and the file behind it is replaced. A crash can leave a file that ends in `.new`, which nothing reads.
+A crash, a full disk, or a lost battery leaves the old content or the new content, never a part of either. A save that fails says so and changes nothing, in the file and in memory. A value that could not be read back, or that the format would change without a word, is refused before it is written. Saving what is already there writes nothing. Of two changes that one program makes at the same moment, the second starts from what the first one saved. A path that is a link stays one, and the file behind it is replaced. A stored value can be read by its owner only. A file in another format keeps the permissions it had, because its owner chose them, and a new one starts out private. A crash can leave a file that ends in `.new`, which nothing reads.
 
 ### state.2 Stored data knows its version and its owner
 
@@ -17,6 +17,8 @@ Data is stored as `{ "version": 2, "data": … }`, and a type cannot be stored w
 - Valid JSON without a version is version 0, so that an app can adopt this rule without losing what it stored before.
 - Data that cannot be read is moved aside under another name and reported, and the program starts from its initial value. It is never overwritten, because it may be the only copy.
 - One program owns a stored value. A save that finds something else than what it last read or wrote is refused, because another program, often another version of the same one, put it there. The program opens the value again and decides. When it finds nothing, it saves, because there is nothing to lose.
+
+The same holds for a database, which keeps its version inside. It is brought forward one version at a time, and each step is saved together with its number, so that a crash in between repeats a step or skips none. A database of a newer version is refused and stays where it is. Another process may do the same steps at the same time, so the version is read again before each one.
 
 ### state.3 What is wanted is saved first, and one pass makes it true
 
@@ -58,3 +60,20 @@ Run the pass when the program starts, after each change, and again while anythin
 | `fails` | How many times each step fails before it works: `list`, `remove <name>`, or `apply <name>`. |
 | `passes` | How many passes run. |
 | `expect` | `actual` and the `pending` names after the last pass, the `steps` that were taken in order, or the `failure` of the pass. |
+
+`replace` replaces a file in a format of its own.
+
+| Field | Meaning |
+| --- | --- |
+| `mode` | The permissions of the file before, or `null` when there is none. |
+| `expect` | The `mode` afterwards. |
+
+`versions` brings a database forward.
+
+| Field | Meaning |
+| --- | --- |
+| `found`, `newest` | The version of the database, and the newest one the program knows. |
+| `fails` | The step to this version fails and changes nothing. |
+| `forgets` | The step to this version runs and does not save its number. |
+| `elsewhere` | Another process brings the database to this version while the first step runs, and that step fails. |
+| `expect` | The `version` afterwards, the `steps` that this program finished, and the `failure`. |

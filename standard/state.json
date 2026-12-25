@@ -25,7 +25,9 @@
     { "id": "linked-unreadable", "rule": "state.1", "says": "a link stays one after the file behind it was set aside", "stored": "not json", "linked": true, "set": { "name": "b" }, "expect": { "value": { "name": "b" }, "setAside": true, "after": { "version": 2, "data": { "name": "b" } }, "linked": true } },
     { "id": "save-blocked", "rule": "state.1", "says": "a save that fails changes nothing", "stored": "{\"version\":2,\"data\":{\"name\":\"a\"}}", "set": { "name": "b" }, "blocked": true, "expect": { "value": { "name": "a" }, "saveFails": true, "written": false } }
   ],
-  "crash": [{ "id": "killed-while-saving", "rule": "state.1", "says": "a program killed while it saves leaves one whole value", "letters": 200000, "kills": 10 }],
+  "crash": [
+    { "id": "killed-while-saving", "rule": "state.1", "says": "a program killed while it saves leaves one whole value", "letters": 200000, "kills": 10 }
+  ],
   "reconcile": [
     { "id": "difference", "rule": "state.3", "says": "a pass does the difference, removals first", "wanted": { "a": 1, "b": 2 }, "actual": { "b": 2, "c": 3 }, "passes": 1, "expect": { "actual": { "a": 1, "b": 2 }, "pending": [], "steps": ["remove c", "apply a"] } },
     { "id": "changed-item", "rule": "state.3", "says": "an item that differs is applied again", "wanted": { "a": 2 }, "actual": { "a": 1 }, "passes": 1, "expect": { "actual": { "a": 2 }, "pending": [], "steps": ["apply a"] } },
@@ -37,5 +39,19 @@
     { "id": "wish-unreadable", "rule": "state.3", "says": "a wish that could not be read removes nothing, now or after a restart", "wantedStored": "not json", "actual": { "a": 1 }, "passes": 2, "expect": { "actual": { "a": 1 }, "failure": { "kind": "refused" }, "steps": [] } },
     { "id": "wish-never-saved", "rule": "state.3", "says": "a wish nobody saved removes nothing", "wantedStored": null, "actual": { "a": 1 }, "passes": 1, "expect": { "actual": { "a": 1 }, "failure": { "kind": "refused" }, "steps": [] } },
     { "id": "world-unreadable", "rule": "state.3", "says": "a pass that cannot see the world changes nothing", "wanted": { "a": 1 }, "actual": { "old": 1 }, "fails": { "list": 1 }, "passes": 1, "expect": { "actual": { "old": 1 }, "failure": { "kind": "unavailable" }, "steps": [] } }
+  ],
+  "replace": [
+    { "id": "mode-kept", "rule": "state.1", "says": "a file keeps the permissions that its owner chose", "mode": "644", "expect": { "mode": "644" } },
+    { "id": "mode-kept-run", "rule": "state.1", "says": "a program stays one", "mode": "755", "expect": { "mode": "755" } },
+    { "id": "mode-new", "rule": "state.1", "says": "a new file is private", "mode": null, "expect": { "mode": "600" } }
+  ],
+  "versions": [
+    { "id": "versions-new", "rule": "state.2", "says": "a new database takes every step", "found": 0, "newest": 3, "expect": { "version": 3, "steps": [1, 2, 3] } },
+    { "id": "versions-some", "rule": "state.2", "says": "only the steps that are missing are taken", "found": 2, "newest": 4, "expect": { "version": 4, "steps": [3, 4] } },
+    { "id": "versions-current", "rule": "state.2", "says": "nothing is done to one that is current", "found": 3, "newest": 3, "expect": { "version": 3, "steps": [] } },
+    { "id": "versions-newer", "rule": "state.2", "says": "a newer one is refused and left alone", "found": 5, "newest": 3, "expect": { "version": 5, "steps": [], "failure": { "kind": "refused", "reason": "version 5" } } },
+    { "id": "versions-fails", "rule": "state.2", "says": "a step that fails leaves what was done before it", "found": 0, "newest": 3, "fails": 2, "expect": { "version": 1, "steps": [1], "failure": { "kind": "refused", "reason": "no such table" } } },
+    { "id": "versions-forgets", "rule": "state.2", "says": "a step that does not save its number is a mistake and not an endless loop", "found": 0, "newest": 3, "forgets": 2, "expect": { "version": 1, "steps": [1], "failure": { "kind": "broken", "reason": "version 2" } } },
+    { "id": "versions-elsewhere", "rule": "state.2", "says": "steps that another process did in the meantime are not done again", "found": 0, "newest": 3, "elsewhere": 2, "expect": { "version": 3, "steps": [3] } }
   ]
 }

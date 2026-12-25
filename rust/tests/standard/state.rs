@@ -1,10 +1,8 @@
 use std::{
     collections::BTreeMap,
-    fs::{self, Permissions},
+    fs,
     hash::{BuildHasher, RandomState},
     io::ErrorKind,
-    os::unix::fs::{MetadataExt, PermissionsExt, symlink},
-    path::Path,
     process::{Child, Command, Stdio},
     thread::sleep,
     time::{Duration, Instant},
@@ -12,7 +10,7 @@ use std::{
 
 use foundation::{
     Failure, Store,
-    state::{Stored, World, replace},
+    state::{Stored, Versioned, World, bring_forward, replace},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -77,15 +75,60 @@ fn present<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<Value>, 
     Value::deserialize(value).map(Some)
 }
 
-/// Changes whenever the file is replaced.
-fn inode(path: &Path) -> Option<u64> {
-    fs::metadata(path).map(|file| file.ino()).ok()
+/// What only the system can say or do.
+#[cfg(unix)]
+mod system {
+    use std::{
+        fs::{self, Permissions},
+        os::unix::fs::{MetadataExt, PermissionsExt},
+        path::Path,
+    };
+
+    pub use std::os::unix::fs::symlink;
+
+    /// Changes whenever the file is replaced.
+    pub fn mark(path: &Path) -> Option<u64> {
+        fs::metadata(path).map(|file| file.ino()).ok()
+    }
+
+    pub fn mode(path: &Path) -> u32 {
+        fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    pub fn set_mode(path: &Path, mode: u32) {
+        fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
+    }
 }
+
+/// Windows needs a special right for a link, and has no such permissions. Whoever may read a file there follows from its folder.
+#[cfg(windows)]
+mod system {
+    use std::{fs, io, path::Path, time::SystemTime};
+
+    pub fn symlink(_: impl AsRef<Path>, _: impl AsRef<Path>) -> io::Result<()> {
+        panic!("this case does not run here")
+    }
+
+    pub fn mark(path: &Path) -> Option<SystemTime> {
+        fs::metadata(path).and_then(|file| file.modified()).ok()
+    }
+
+    pub fn mode(_: &Path) -> u32 {
+        0
+    }
+
+    pub fn set_mode(_: &Path, _: u32) {}
+}
+
+use system::{mark, mode, set_mode, symlink};
 
 #[test]
 fn files() {
     let mut report = Report::default();
     for (name, case) in cases::<FileCase>("state", "file") {
+        if cfg!(windows) && (case.linked || case.blocked) {
+            continue;
+        }
         let folder = tempfile::tempdir().unwrap();
         let real = folder.path().join("state.json");
         if let Some(stored) = &case.stored {
@@ -98,7 +141,7 @@ fn files() {
         } else {
             real.clone()
         };
-        let before = inode(&real);
+        let before = mark(&real);
         let mut store = match Store::<Named>::open(&path) {
             Ok(store) => Some(store),
             Err(failure) => {
@@ -114,10 +157,10 @@ fn files() {
                 Some(_) => fs::remove_file(&real).unwrap(),
             }
             if case.blocked {
-                fs::set_permissions(folder.path(), Permissions::from_mode(0o500)).unwrap();
+                set_mode(folder.path(), 0o500);
             }
             let saved = case.set.is_none_or(|value| store.set(value).is_ok());
-            fs::set_permissions(folder.path(), Permissions::from_mode(0o700)).unwrap();
+            set_mode(folder.path(), 0o700);
             report.equal(&name, "the save failed", !saved, case.expect.save_fails);
         }
         let value = store.as_ref().map(|store| store.get().clone());
@@ -139,7 +182,7 @@ fn files() {
             report.equal(&name, "the file", after, expected);
         }
         if let Some(expected) = case.expect.written {
-            let after = inode(&real);
+            let after = mark(&real);
             report.equal(&name, "written", before != after, expected);
             if !expected {
                 let content = fs::read_to_string(&real).ok();
@@ -147,8 +190,7 @@ fn files() {
             }
         }
         if let Some(expected) = case.expect.private {
-            let mode = fs::metadata(&real).unwrap().permissions().mode();
-            report.equal(&name, "private", mode & 0o077 == 0, expected);
+            report.equal(&name, "private", mode(&real) & 0o077 == 0, expected);
         }
         if let Some(expected) = case.expect.linked {
             report.equal(&name, "linked", path.is_symlink(), expected);
@@ -189,6 +231,7 @@ fn a_value_that_would_not_read_back_is_refused() {
     assert_eq!(again.get(), &Measured { size: 1.5 });
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_of_somebody_else_is_never_written_into() {
     let folder = tempfile::tempdir().unwrap();
@@ -205,6 +248,7 @@ fn a_file_of_somebody_else_is_never_written_into() {
     assert_eq!(fs::read(&other).unwrap(), b"kept");
 }
 
+#[cfg(unix)]
 #[test]
 fn links_that_lead_in_a_circle_are_a_failure() {
     let folder = tempfile::tempdir().unwrap();
@@ -257,7 +301,7 @@ fn crashes() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("state.json");
         for kill in 0..case.kills {
-            let before = inode(&path);
+            let before = mark(&path);
             let mut program = Killed(
                 Command::new(std::env::current_exe().unwrap())
                     .args(["--exact", "state::crashes"])
@@ -268,10 +312,10 @@ fn crashes() {
                     .unwrap(),
             );
             let deadline = Instant::now() + Duration::from_secs(10);
-            while inode(&path) == before && Instant::now() < deadline {
+            while mark(&path) == before && Instant::now() < deadline {
                 sleep(Duration::from_millis(1));
             }
-            assert_ne!(inode(&path), before, "{name}: it never saved");
+            assert_ne!(mark(&path), before, "{name}: it never saved");
             let moment = RandomState::new().hash_one(kill) % 40_000;
             sleep(Duration::from_micros(moment));
             let ended = program.0.try_wait().unwrap();
@@ -388,6 +432,120 @@ async fn reconciliation() {
         report.equal(&name, "pending", pending, case.expect.pending);
         report.equal(&name, "the world", world.actual, case.expect.actual);
         report.equal(&name, "the steps", world.steps, case.expect.steps);
+    }
+    report.finish();
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReplaceCase {
+    mode: Option<String>,
+    expect: ModeExpect,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ModeExpect {
+    mode: String,
+}
+
+#[test]
+fn replaced_files() {
+    let mut report = Report::default();
+    for (name, case) in cases::<ReplaceCase>("state", "replace") {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("file");
+        if let Some(before) = case.mode {
+            replace(&path, b"old").unwrap();
+            set_mode(&path, u32::from_str_radix(&before, 8).unwrap());
+        }
+        replace(&path, b"new").unwrap();
+        if cfg!(unix) {
+            let after = format!("{:o}", mode(&path));
+            report.equal(&name, "the mode", after, case.expect.mode);
+        }
+        report.equal(&name, "the file", fs::read(&path).unwrap(), b"new".to_vec());
+    }
+    report.finish();
+}
+
+/// Somebody made it readable for everyone, and the next save takes that back.
+#[cfg(unix)]
+#[test]
+fn a_stored_value_stays_private() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("state.json");
+    let mut store = Store::<Named>::open(&path).unwrap();
+    store.set(Named { name: "a".into() }).unwrap();
+    set_mode(&path, 0o644);
+    store.set(Named { name: "b".into() }).unwrap();
+    assert_eq!(mode(&path), 0o600);
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VersionsCase {
+    found: u32,
+    newest: u32,
+    fails: Option<u32>,
+    forgets: Option<u32>,
+    elsewhere: Option<u32>,
+    expect: VersionsExpect,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VersionsExpect {
+    version: u32,
+    steps: Vec<u32>,
+    failure: Option<Expected>,
+}
+
+struct Database {
+    version: u32,
+    steps: Vec<u32>,
+    fails: Option<u32>,
+    forgets: Option<u32>,
+    elsewhere: Option<u32>,
+}
+
+impl Versioned for Database {
+    fn version(&mut self) -> Result<u32, Failure> {
+        Ok(self.version)
+    }
+
+    fn step(&mut self, to: u32) -> Result<(), Failure> {
+        if let Some(version) = self.elsewhere.take() {
+            self.version = version;
+            return Err(Failure::refused("the table exists already"));
+        }
+        if self.fails == Some(to) {
+            return Err(Failure::refused("no such table"));
+        }
+        if self.forgets != Some(to) {
+            assert_eq!(self.version + 1, to);
+            self.version = to;
+            self.steps.push(to);
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn versions() {
+    let mut report = Report::default();
+    for (name, case) in cases::<VersionsCase>("state", "versions") {
+        let mut database = Database {
+            version: case.found,
+            steps: Vec::new(),
+            fails: case.fails,
+            forgets: case.forgets,
+            elsewhere: case.elsewhere,
+        };
+        let failure = bring_forward(&mut database, case.newest).err();
+        report.failure(&name, failure.as_ref(), case.expect.failure.as_ref());
+        report.equal(&name, "the version", database.version, case.expect.version);
+        report.equal(&name, "the steps", database.steps, case.expect.steps);
     }
     report.finish();
 }

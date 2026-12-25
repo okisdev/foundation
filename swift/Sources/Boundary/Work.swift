@@ -1,7 +1,10 @@
 import Synchronization
 
 private let longestWait = Duration.seconds(30)
-private let recovered = Duration.seconds(60)
+/// After a run this long, the next wait is a short one again.
+private let steady = Duration.seconds(60)
+/// After a run this long, the count of restarts starts again. Work that dies every two minutes is broken.
+private let recovered = Duration.seconds(600)
 /// How long a run that has to end gets to clean up.
 private let lastStep = Duration.seconds(1)
 /// How often a run is looked at within the silence its owner accepts. A look that comes late by more than the time between two means that the whole program stood still.
@@ -160,6 +163,7 @@ private final class Supervisor: Sendable {
     func run(_ stream: AsyncStream<Event>) async {
         var events = Events(stream.makeAsyncIterator(), inbox)
         var restarts = 0
+        var waits = 0
         while true {
             // Counted first, so that a gap that begins right after this is not missed.
             let gaps = plan.gaps
@@ -168,7 +172,7 @@ private final class Supervisor: Sendable {
                 while plan.missing == reason {
                     if await events.isStop(events.next()) { return latest.set(.stopped) }
                 }
-                restarts = 0
+                (restarts, waits) = (0, 0)
                 continue
             }
             latest.set(.running(restarts: restarts))
@@ -177,17 +181,19 @@ private final class Supervisor: Sendable {
                 switch end {
                 case .done: return latest.set(.done)
                 case .stopped: return latest.set(.stopped)
-                case .rests, .failed: restarts = 0
+                case .rests, .failed: (restarts, waits) = (0, 0)
                 }
                 continue
             }
+            if lasted >= steady { waits = 0 }
             if lasted >= recovered { restarts = 0 }
             let gaveUp = restarts >= plan.restarts
             latest.set(
                 gaveUp ? .failed(restarts: restarts, reason: reason) : .waiting(restarts: restarts, reason: reason))
             if gaveUp, plan.needs.isEmpty { return }
             restarts += 1
-            let again = gaveUp ? nil : events.timer(after: backoff(restarts, longest: longestWait))
+            waits += 1
+            let again = gaveUp ? nil : events.timer(after: backoff(waits, longest: longestWait))
             waiting: while plan.gaps == gaps {
                 switch await events.next() {
                 case .timer(again): break waiting
@@ -195,7 +201,7 @@ private final class Supervisor: Sendable {
                 default: break
                 }
             }
-            if plan.gaps != gaps { restarts = 0 }
+            if plan.gaps != gaps { (restarts, waits) = (0, 0) }
         }
     }
 
@@ -389,6 +395,19 @@ public final class Queue<Item: Sendable>: Sendable, AsyncSequence {
             guard error.kind == .timeout else { throw error }
             throw Boundary.Failure(.timeout, "it stayed full, \(error.reason)").by(name)
         }
+    }
+
+    /// Adds an item when there is room now, and returns whether there was.
+    func offer(_ item: Item) -> Bool {
+        let (isTaken, reader) = state.withLock { state -> (Bool, Once<Item?>?) in
+            if state.isClosed { return (false, nil) }
+            if !state.readers.isEmpty { return (true, state.readers.removeFirst().next) }
+            guard state.items.count < capacity else { return (false, nil) }
+            state.items.append(item)
+            return (true, nil)
+        }
+        reader?.settle(item)
+        return isTaken
     }
 
     private func put(_ item: Item, _ place: Once<Bool>) -> Int {

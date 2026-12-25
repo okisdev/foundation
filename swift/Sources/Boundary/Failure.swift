@@ -29,13 +29,21 @@ public struct Failure: Error, Codable, Equatable, Sendable {
     public private(set) var attempts = 0
     /// The least time to wait before trying again, when the peer named one.
     public let retryAfter: Duration?
+    /// The peer does not let this person see it, or do it. It stays in this program and is not part of the JSON.
+    public let isDenied: Bool
+    /// The peer was asked too often. It stays in this program and is not part of the JSON.
+    public let isBusy: Bool
 
     private enum CodingKeys: CodingKey {
         case kind, peer, reason, attempts
     }
 
-    public init(_ kind: Kind, _ reason: String, retryAfter: Duration? = nil) {
+    public init(
+        _ kind: Kind, _ reason: String, retryAfter: Duration? = nil, isDenied: Bool = false, isBusy: Bool = false
+    ) {
         self.kind = kind
+        self.isDenied = isDenied
+        self.isBusy = isBusy
         self.reason = String(reason.prefix(Self.longestReason))
         self.retryAfter = retryAfter
     }
@@ -63,6 +71,11 @@ public struct Failure: Error, Codable, Equatable, Sendable {
         named.peer = peer
         named.attempts = attempts
         return named
+    }
+
+    /// The same failure, of a person who may not see or do this.
+    var denied: Failure {
+        Failure(kind, reason, retryAfter: retryAfter, isDenied: true, isBusy: isBusy).by(peer, attempts: attempts)
     }
 
     private static func kind(of error: any Error) -> Kind {

@@ -6,7 +6,10 @@ import { missingOf, type Need, watch } from "./need.ts";
 
 const RESTARTS = 5;
 const LONGEST_WAIT = 30_000;
-const RECOVERED = 60_000;
+/** A run that lasted this long makes the next wait a short one. */
+const STARTED_WELL = 60_000;
+/** A run that lasted this long starts the count again. */
+const RECOVERED = 600_000;
 /** How long a run that has to end gets to clean up. */
 const LAST_STEP = 1000;
 /** How often it is looked at within the silence its owner accepts. A look that comes late by more than the time between two means that the whole program stood still. */
@@ -115,6 +118,8 @@ export class Worker implements AsyncDisposable {
     const { quiet, restarts: most = RESTARTS, needs = [] } = options;
     const stop = this.#stop.signal;
     let restarts = 0;
+    /** Failures in a row that the next wait counts. */
+    let failures = 0;
     try {
       for (;;) {
         const reason = missingOf(needs);
@@ -122,7 +127,7 @@ export class Worker implements AsyncDisposable {
           this.#change({ state: "resting", reason });
           await wait(Infinity, stop, needs, () => missingOf(needs) !== reason);
           if (stop.aborted) return this.#change({ state: "stopped" });
-          restarts = 0;
+          restarts = failures = 0;
           continue;
         }
         this.#change({ state: "running", restarts });
@@ -130,18 +135,20 @@ export class Worker implements AsyncDisposable {
         if (stop.aborted) return this.#change({ state: "stopped" });
         if (end === "done") return this.#change({ state: "done" });
         if (end === "rests") {
-          restarts = 0;
+          restarts = failures = 0;
           continue;
         }
+        if (end.lasted >= STARTED_WELL) failures = 0;
         if (end.lasted >= RECOVERED) restarts = 0;
         const gaveUp = restarts >= most;
         this.#change({ state: gaveUp ? "failed" : "waiting", restarts, reason: end.reason });
         if (gaveUp && needs.length === 0) return;
         restarts++;
-        const time = gaveUp ? Infinity : backoff(restarts, LONGEST_WAIT);
+        failures++;
+        const time = gaveUp ? Infinity : backoff(failures, LONGEST_WAIT);
         const missed = await wait(time, stop, needs, () => missingOf(needs) !== undefined);
         if (stop.aborted) return gaveUp ? undefined : this.#change({ state: "stopped" });
-        if (missed) restarts = 0;
+        if (missed) restarts = failures = 0;
       }
     } catch (error) {
       // Only a need can throw here, and then nobody would hear when it is back.

@@ -38,11 +38,12 @@ public enum Shown<Value> {
         if case .failed = self { self = .loading(until: until) }
     }
 
-    /// The answer arrives.
+    /// The answer arrives. A failure keeps the last value, unless it says that the person may not see it any more.
     public mutating func settle(_ answer: Result<Value, Failure>) {
         switch (self, answer) {
         case (.off, _): break
         case (_, .success(let value)): self = .ready(value)
+        case (_, .failure(let failure)) where failure.isDenied: self = .failed(reason: failure.description)
         case (.ready(let value), .failure(let failure)), (.stale(let value, _), .failure(let failure)):
             self = .stale(value, reason: failure.description)
         case (.loading, .failure(let failure)), (.failed, .failure(let failure)):
