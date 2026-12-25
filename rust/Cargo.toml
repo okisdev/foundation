@@ -1,16 +1,16 @@
 [package]
 name = "foundation"
-version = "0.0.1"
+version = "0.0.2"
 edition = "2024"
 rust-version = "1.99"
-description = "Calls, work, state, identity, and views that cannot be used without deciding how they fail."
+description = "Calls, work, state, identity, logins, and views that cannot be used without deciding how they fail."
 repository = "https://github.com/okisdev/foundation"
 license = "MIT"
 publish = false
 
 [features]
 default = ["async"]
-# Calls, work, programs, and callers. Without it the crate has state, identity, and views, and no runtime.
+# Calls, work, programs, callers, and logins. Without it the crate has state, identity, and views, and no runtime.
 async = ["dep:tokio", "dep:libc"]
 
 [dependencies]

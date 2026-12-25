@@ -9,7 +9,8 @@ A call without a deadline hangs. A task that dies in the background stays dead. 
 | [Call](standard/call.md) | How long to wait, what to try again, how much to read | `Call`, `Program` | `call`, `request`, `program` |
 | [Work](standard/work.md) | Who notices that it died or hangs, what then, and what it cannot run without | `Work`, `work::queue` | `work`, `need`, `Queue` |
 | [State](standard/state.md) | What is true after a crash or an update | `Store` | `openStore` |
-| [Identity](standard/identity.md) | Who this is, and what it may reach | `Identity`, `identity::accept` | `compare` |
+| [Identity](standard/identity.md) | Who this is, and what it may reach | `Identity`, `identity::accept` | `compare`, and `accept` for a token |
+| [Login](standard/login.md) | Whether someone is still signed in, and who may end that | `Login` | `openLogin` |
 | [View](standard/view.md) | What a person sees meanwhile, and how a window or a client stays up to date | `View`, `Latest` | `View`, `view`, `Latest` |
 
 [CI](standard/ci.md) decides what is proven before a change is merged and before a version reaches people, and how long that takes. It is the same for every language: [two shared workflows](#check-and-release-it).
@@ -28,15 +29,15 @@ A template is copied once. From then on every copy has its own mistakes, and a f
 
 ```toml
 [dependencies]
-foundation = { git = "https://github.com/okisdev/foundation", tag = "v0.0.1" }
+foundation = { git = "https://github.com/okisdev/foundation", tag = "v0.0.2" }
 ```
 
-Copy [rust/clippy.toml](rust/clippy.toml) into the workspace and run Clippy with `-D warnings`. A raw connection, process, or file write then fails the build and names the type to use. Without an async runtime, add `default-features = false`, which leaves state, identity, and views. macOS and Linux are supported.
+Copy [rust/clippy.toml](rust/clippy.toml) into the workspace and run Clippy with `-D warnings`. A raw connection, process, or file write then fails the build and names the type to use. Without an async runtime, add `default-features = false`, which leaves state, identity, and views. A `Login` needs two things from the app: how to talk to the provider, and the place that keeps the login, which can be a `Store`. Call its `close` before the program ends. macOS and Linux are supported.
 
 ### TypeScript
 
 ```sh
-pnpm add https://github.com/okisdev/foundation/releases/download/v0.0.1/okisdev-foundation-0.0.1.tgz
+pnpm add https://github.com/okisdev/foundation/releases/download/v0.0.2/okisdev-foundation-0.0.2.tgz
 pnpm add -D oxlint oxlint-tsgolint
 ```
 
@@ -46,10 +47,11 @@ pnpm add -D oxlint oxlint-tsgolint
 
 That goes into `.oxlintrc.json`, and `oxlint --type-aware` runs in the check.
 
-`@okisdev/foundation` runs wherever JavaScript does, and has no dependencies. What belongs to one platform is a part of its own:
+`@okisdev/foundation` runs wherever JavaScript does, and has no dependencies. What belongs to one platform, or needs another package, is a part of its own:
 
 | App | Part | What it adds |
 | --- | --- | --- |
+| Any app that a person signs in to | `/login` | `openLogin` keeps the login that [authical](https://github.com/assistant-ui/authical) got from a Better Auth provider, in any of the places below. Add it with `pnpm add authical` |
 | Service or command line, Node 24 or later | `/node` | `fileSlot` and `replace` for files, `program` for child processes |
 | Web page | `/web` | `network` and `visible`, which work in a page can need. `localStorage` is a place for `textSlot` |
 | Electron | `/electron/main` | `serve` answers the calls of pages and says which page may call, `pageOf` brings back a page that crashed or hangs, `awake` and `network` |
@@ -57,6 +59,8 @@ That goes into `.oxlintrc.json`, and `oxlint --type-aware` runs in the check.
 | React Native with Expo | `/react-native` | `foreground` and `network`. `expo-sqlite/kv-store` or `AsyncStorage` is a place for `textSlot` |
 
 In an Electron app, bundle the preload script into one file of its own. The sandbox lets it load no other, not even one that it shares with the app, and only starting the app shows that.
+
+A service that receives a token checks it with `accept` and a verifier, such as `createTokenVerifier` from `authical/verify`.
 
 How an app looks is not decided here. A design system answers that, and shows a `View` with its own components.
 
@@ -74,7 +78,7 @@ How an app looks is not decided here. A design system answers that, and shows a 
 2. Turn the lint on and [add the CI](#check-and-release-it) before the first feature, so that no way around a boundary ever gets in.
 3. Put this line into the contributor rules of the app:
 
-   > Every call, background task, stored value, identity check, and shown state goes through [foundation](https://github.com/okisdev/foundation). Read its `standard/` before adding a boundary it does not cover.
+   > Every call, background task, stored value, identity check, login, and shown state goes through [foundation](https://github.com/okisdev/foundation). Read its `standard/` before adding a boundary it does not cover.
 
 ### An app that exists
 
@@ -104,7 +108,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: okisdev/foundation/.github/workflows/check.yml@<commit> # v0.0.1
+    uses: okisdev/foundation/.github/workflows/check.yml@<commit> # v0.0.2
     with:
       minutes: 10
       first: |
@@ -121,7 +125,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    uses: okisdev/foundation/.github/workflows/release.yml@<commit> # v0.0.1
+    uses: okisdev/foundation/.github/workflows/release.yml@<commit> # v0.0.2
     with:
       minutes: 10
       npm: true

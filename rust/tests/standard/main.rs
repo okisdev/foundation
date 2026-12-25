@@ -7,6 +7,7 @@
 
 mod call;
 mod identity;
+mod login;
 mod state;
 mod view;
 mod work;
@@ -17,15 +18,22 @@ use foundation::{Failure, Kind};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 
-const RUNNERS: [&str; 6] = [
+const RUNNERS: [&str; 7] = [
     include_str!("call.rs"),
     include_str!("identity.rs"),
+    include_str!("login.rs"),
     include_str!("state.rs"),
     include_str!("view.rs"),
     include_str!("work.rs"),
     // Runs `identity.caller`.
     include_str!("../../src/identity.rs"),
 ];
+
+/// The groups that this crate cannot run, with the reason.
+const UNSUPPORTED: [(&str, &str); 1] = [(
+    "identity.token",
+    "the crate has no cryptography, so a service checks a token with a crate for that",
+)];
 
 fn file(boundary: &str) -> BTreeMap<String, Value> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -36,8 +44,12 @@ fn file(boundary: &str) -> BTreeMap<String, Value> {
 
 #[test]
 fn every_group_of_the_standard_is_run() {
-    for boundary in ["call", "identity", "state", "view", "work"] {
+    for boundary in ["call", "identity", "login", "state", "view", "work"] {
         for group in file(boundary).keys() {
+            let name = format!("{boundary}.{group}");
+            if UNSUPPORTED.iter().any(|(group, _)| *group == name) {
+                continue;
+            }
             let runs = [
                 format!(">(\"{boundary}\", \"{group}\")"),
                 format!("`{boundary}.{group}` of the standard"),

@@ -17,5 +17,21 @@
     { "id": "secret-kept", "rule": "identity.3", "says": "a variable nobody passed on is not seen", "parent": { "FOUNDATION_TOKEN": "secret" }, "grants": [], "prints": "FOUNDATION_TOKEN", "expect": { "sees": false } },
     { "id": "granted", "rule": "identity.3", "says": "a variable passed on by name is seen", "parent": { "FOUNDATION_TOKEN": "secret" }, "grants": ["FOUNDATION_TOKEN"], "prints": "FOUNDATION_TOKEN", "expect": { "sees": true } },
     { "id": "basics", "rule": "identity.3", "says": "what every program needs is always there", "parent": { "LANG": "C.foundation" }, "grants": [], "prints": "LANG", "expect": { "sees": true } }
+  ],
+  "token": [
+    { "id": "token-good", "rule": "identity.4", "says": "a token of the provider for this service is admitted", "signedBy": "provider", "issuer": "provider", "audience": "service", "starts": 0, "lasts": 3600000, "expect": "admitted" },
+    { "id": "token-forged", "rule": "identity.4", "says": "a token that somebody else signed is refused", "signedBy": "other", "issuer": "provider", "audience": "service", "starts": 0, "lasts": 3600000, "expect": "refused" },
+    { "id": "token-other-issuer", "rule": "identity.4", "says": "a token that names another issuer is refused", "signedBy": "provider", "issuer": "other", "audience": "service", "starts": 0, "lasts": 3600000, "expect": "refused" },
+    { "id": "token-other-service", "rule": "identity.4", "says": "a token for another service is refused", "signedBy": "provider", "issuer": "provider", "audience": "other", "starts": 0, "lasts": 3600000, "expect": "refused" },
+    { "id": "token-ended", "rule": "identity.4", "says": "a token that has ended is refused", "signedBy": "provider", "issuer": "provider", "audience": "service", "starts": -7200000, "lasts": -3600000, "expect": "refused" },
+    { "id": "token-early", "rule": "identity.4", "says": "a token that is not valid yet is refused", "signedBy": "provider", "issuer": "provider", "audience": "service", "starts": 3600000, "lasts": 7200000, "expect": "refused" },
+    { "id": "token-without-proof", "rule": "identity.4", "says": "a token that is bound to a key is refused without a proof", "signedBy": "provider", "issuer": "provider", "audience": "service", "starts": 0, "lasts": 3600000, "boundTo": "a", "expect": "refused" },
+    { "id": "token-with-proof", "rule": "identity.4", "says": "a token that is bound to a key is admitted with a proof from it", "signedBy": "provider", "issuer": "provider", "audience": "service", "starts": 0, "lasts": 3600000, "boundTo": "a", "proof": "a", "expect": "admitted" },
+    { "id": "token-other-proof", "rule": "identity.4", "says": "a proof from another key is refused", "signedBy": "provider", "issuer": "provider", "audience": "service", "starts": 0, "lasts": 3600000, "boundTo": "a", "proof": "b", "expect": "refused" },
+    { "id": "token-proof-again", "rule": "identity.4", "says": "a proof that was used before is refused", "signedBy": "provider", "issuer": "provider", "audience": "service", "starts": 0, "lasts": 3600000, "boundTo": "a", "proof": "a", "sent": 2, "expect": "refused" },
+    { "id": "token-proof-elsewhere", "rule": "identity.4", "says": "a proof that was made for another request is refused", "signedBy": "provider", "issuer": "provider", "audience": "service", "starts": 0, "lasts": 3600000, "boundTo": "a", "proof": "a", "proofFor": "other", "expect": "refused" },
+    { "id": "token-keys-away", "rule": "identity.4", "says": "when the keys cannot be read, the service is away and the token is not bad", "signedBy": "provider", "issuer": "provider", "audience": "service", "starts": 0, "lasts": 3600000, "keys": "away", "expect": "unavailable" },
+    { "id": "token-keys-missing", "rule": "identity.4", "says": "keys that are not where they should be do not make the token bad", "signedBy": "provider", "issuer": "provider", "audience": "service", "starts": 0, "lasts": 3600000, "keys": "missing", "expect": "unavailable" },
+    { "id": "token-keys-page", "rule": "identity.4", "says": "a page in the place of the keys does not make the token bad", "signedBy": "provider", "issuer": "provider", "audience": "service", "starts": 0, "lasts": 3600000, "keys": "page", "expect": "unavailable" }
   ]
 }

@@ -28,6 +28,18 @@ pub trait Stored: Clone + Default + PartialEq + Serialize + DeserializeOwned {
     }
 }
 
+/// Something that may not be there, such as a login. Its data is `null` until it is.
+impl<T: Stored> Stored for Option<T> {
+    const VERSION: u32 = T::VERSION;
+
+    fn step(from: u32, data: Value) -> Result<Value, String> {
+        if data.is_null() {
+            return Ok(data);
+        }
+        T::step(from, data)
+    }
+}
+
 #[derive(Serialize)]
 struct Envelope<'a, T> {
     version: u32,
@@ -78,6 +90,13 @@ impl<T: Stored> Store<T> {
         };
         store.load().map_err(|failure| store.failure(failure))?;
         Ok(store)
+    }
+
+    /// Reads the file again, for a value that other processes change too.
+    #[cfg(feature = "async")]
+    pub(crate) fn reload(&mut self) -> Result<(), Failure> {
+        *self = Self::open(&self.path)?;
+        Ok(())
     }
 
     fn load(&mut self) -> Result<(), Failure> {

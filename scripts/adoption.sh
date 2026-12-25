@@ -74,6 +74,7 @@ typescript() {
   "type": "module",
   "dependencies": {
     "@okisdev/foundation": "file:$(ls ./*.tgz)",
+    "authical": "file:$root/typescript/node_modules/authical",
     "electron": "$electron"
   }
 }
@@ -109,11 +110,23 @@ serve<Calls>(ipcMain, { from: (frame) => frame === window.webContents.mainFrame 
 // @ts-expect-error -- the types of Electron are found from inside the package
 serve<Calls>(ipcMain, { from: (frame) => frame.nothing }, { save });
 EOF
+  cat >login.ts <<'EOF'
+import { type Login, openLogin } from "@okisdev/foundation/login";
+import { fileSlot } from "@okisdev/foundation/node";
+
+const device = { issuer: "https://accounts.example.com", clientId: "app" };
+const options = { peer: "Example", device, within: 5000, early: 300_000 };
+const login: Login = await openLogin(fileSlot("login.json"), { ...options, lock: null });
+console.log((await login.current()) === null ? "nobody" : "somebody");
+// @ts-expect-error -- whether other processes share the login has to be decided
+await openLogin(fileSlot("login.json"), options);
+EOF
   bin="$root/typescript/node_modules/.bin"
   export OXLINT_TSGOLINT_PATH="$bin/tsgolint"
   "$bin/tsc"
   "$bin/oxlint" --type-aware --deny-warnings --quiet
   test "$(node app.ts)" = adopted
+  test "$(node login.ts)" = nobody
   refuses_line() {
     printf '%s\n' "$2" >around.ts
     refuses "$1" "$bin/oxlint" --type-aware --deny-warnings --format default
@@ -131,6 +144,7 @@ EOF
   refuses_line 'Use `connect`' 'import { ipcRenderer } from "electron"; export const around = () => ipcRenderer.invoke("save");'
   refuses_line 'Use `serve`' 'import { ipcMain } from "electron"; ipcMain.handle("save", () => 1);'
   refuses_line 'with `textSlot`' 'localStorage.setItem("a", "b"); export {};'
+  refuses_line 'Use `openLogin`' 'import { createLoginKeeper } from "authical/keeper"; export const around = createLoginKeeper;'
   refuses_line 'no-floating-promises' 'const later = async () => {}; later(); export {};'
   printf '%s\n' 'import { createServer } from "node:http"; import { readFile } from "node:fs/promises"; export const allowed = [createServer, readFile];' >around.ts
   "$bin/oxlint" --type-aware --deny-warnings --quiet

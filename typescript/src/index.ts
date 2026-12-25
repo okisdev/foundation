@@ -7,7 +7,7 @@
  */
 export { type Attempt, type CallOptions, call, read } from "./call.ts";
 export { Failure, type FailureDetails, type Kind } from "./failure.ts";
-export { compare, type Identity, type Match } from "./identity.ts";
+export { accept, compare, type Identity, type Match } from "./identity.ts";
 export { type Answer, request, type RequestOptions } from "./request.ts";
 export { type Need, need } from "./need.ts";
 export { type Format, openStore, type Slot, type Store, type Texts, textSlot, type World } from "./state.ts";

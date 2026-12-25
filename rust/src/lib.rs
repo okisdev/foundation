@@ -6,6 +6,7 @@
 //! | Work | [`Work`], and [`work::queue`] between two pieces of it |
 //! | State | [`Store`], and [`Store::reconcile`] to make it true |
 //! | Identity | [`Identity`], and [`identity::accept`] for the callers of a service |
+//! | Login | [`Login`], with a [`login::Provider`] and a [`login::Place`] of the app |
 //! | View | [`View`], and [`Latest`] for others to follow one |
 //!
 //! The rules they follow are in the [standard](https://github.com/okisdev/foundation/tree/main/standard).
@@ -20,6 +21,8 @@ pub mod call;
 mod failure;
 pub mod identity;
 #[cfg(feature = "async")]
+pub mod login;
+#[cfg(feature = "async")]
 mod program;
 pub mod state;
 mod view;
@@ -30,6 +33,8 @@ pub mod work;
 pub use call::Call;
 pub use failure::{Failure, Kind};
 pub use identity::Identity;
+#[cfg(feature = "async")]
+pub use login::Login;
 #[cfg(feature = "async")]
 pub use program::{Output, Program};
 pub use state::Store;

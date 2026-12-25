@@ -1,5 +1,5 @@
 import { type CallOptions, call, checkCount, chunksOf, join, read } from "./call.ts";
-import { Failure, wordsOf } from "./failure.ts";
+import { Failure, kindOf, wordsOf } from "./failure.ts";
 
 /** Enough for every character a reason can hold. */
 const LONGEST_REFUSAL = 8 * 1024;
@@ -62,20 +62,23 @@ async function reach<T>(step: () => Promise<T>): Promise<T> {
   try {
     return await step();
   } catch (error) {
-    if (error instanceof Failure) throw error;
-    const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
-    throw new Failure("unavailable", wordsOf(cause), { cause: error });
+    throw error instanceof Failure ? error : unreachable(error);
   }
+}
+
+/** The network was away. What it says about that is often in the cause. */
+export function unreachable(error: unknown): Failure {
+  const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+  return new Failure("unavailable", wordsOf(cause), { cause: error });
 }
 
 async function refusal(response: Response, time: number, ends: AbortSignal): Promise<Failure> {
   const { status, statusText, headers, body } = response;
   const words = body ? new TextDecoder().decode(await firstWords(body, time, ends)).trim() : "";
   const reason = [`${status} ${statusText}`.trim(), words].filter(Boolean).join(": ");
-  const passing = status >= 500 || status === 408 || status === 425 || status === 429;
   const retryAfter = waitOf(headers.get("retry-after"));
   const details = retryAfter === undefined ? {} : { retryAfter };
-  return new Failure(passing ? "unavailable" : "refused", reason, details);
+  return new Failure(kindOf(status), reason, details);
 }
 
 /** Reads what a refusal says, and settles for what has arrived when it is long, slow, or cut off. */

@@ -8,6 +8,7 @@ Software breaks at its boundaries: where it calls something, runs something, sto
 | Work | Something running in the background stops or hangs. Who notices? | [work.md](work.md) | [work.json](work.json) |
 | State | The process dies halfway through a change. What is true afterwards? | [state.md](state.md) | [state.json](state.json) |
 | Identity | Who or what is this, and what may it reach? | [identity.md](identity.md) | [identity.json](identity.json) |
+| Login | Someone has signed in, and that can end at any time. Is it still true? | [login.md](login.md) | [login.json](login.json) |
 | View | What does a person see before, during, and after all of that? | [view.md](view.md) | [view.json](view.json) |
 | CI | A change wants to reach people. What is proven first, and how long does everyone wait? | [ci.md](ci.md) | [ci.json](ci.json) |
 
