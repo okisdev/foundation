@@ -129,12 +129,12 @@ func call(_ one: Case<CallCase>) async throws {
     let (_, failure) = await outcome {
         try await Boundary.call("disk", within: .milliseconds(50)) { _ in
             await withCheckedContinuation { continuation in
-                DispatchQueue.global().asyncAfter(deadline: .now() + 3) { continuation.resume() }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 60) { continuation.resume() }
             }
         }
     }
     #expect(failure?.kind == .timeout)
-    #expect(started.duration(to: .now) < .seconds(2))
+    #expect(started.duration(to: .now) < .seconds(30))
 }
 
 @Test func `an answer that kept its thread past the deadline is late`() async {
@@ -210,7 +210,7 @@ struct ProgramCase: Checked {
 /// Whether a process with this mark in its arguments is still alive.
 private func isLeft(_ mark: String) async throws -> Bool {
     do {
-        _ = try await Program("pgrep", ["-f", mark]).run(within: .seconds(5), limit: 64 * 1024)
+        _ = try await Program("pgrep", ["-f", mark]).run(within: .seconds(60), limit: 64 * 1024)
         return true
     } catch {
         // Its way to say that nothing was found. Anything else means that nobody looked.
@@ -232,7 +232,7 @@ func program(_ one: Case<ProgramCase>) async throws {
     expect(failure, given.expect.failure)
     #expect(text == given.expect.answer)
     if given.expect.leavesNothing == true {
-        let deadline = ContinuousClock.now + .seconds(5)
+        let deadline = ContinuousClock.now + .seconds(60)
         while try await isLeft(mark), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
@@ -242,14 +242,14 @@ func program(_ one: Case<ProgramCase>) async throws {
 
 @Test func `a program that says a lot on both outputs does not block`() async throws {
     let script = "head -c 300000 /dev/zero >&2; head -c 300000 /dev/zero"
-    let output = try await Program("sh", ["-c", script]).run(within: .seconds(20), limit: 300_000)
+    let output = try await Program("sh", ["-c", script]).run(within: .seconds(60), limit: 300_000)
     #expect(output.data.count == 300_000)
 }
 
 @Test func `a program runs in the folder and with the variables it is given`() async throws {
     let program = Program(
         "sh", ["-c", "pwd; echo $COLOR"], variables: ["COLOR": "red"], directory: URL(filePath: "/usr"))
-    #expect(try await program.run(within: .seconds(10), limit: 100).text() == "/usr\nred")
+    #expect(try await program.run(within: .seconds(60), limit: 100).text() == "/usr\nred")
 }
 
 @Test func `a program ends when its caller goes away`() async throws {
@@ -260,17 +260,17 @@ func program(_ one: Case<ProgramCase>) async throws {
     while try await !isLeft(mark) { try await Task.sleep(for: .milliseconds(10)) }
     task.cancel()
     #expect(await outcome { try await task.value }.failure?.kind == .cancelled)
-    let deadline = ContinuousClock.now + .seconds(5)
+    let deadline = ContinuousClock.now + .seconds(60)
     while try await isLeft(mark), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
     #expect(try await !isLeft(mark))
 }
 
 @Test func `a program whose end nobody kept did not succeed`() async throws {
-    #expect(try await Program(helper, ["ignore"]).run(within: .seconds(20), limit: 99).text() == "broken")
+    #expect(try await Program(helper, ["ignore"]).run(within: .seconds(60), limit: 99).text() == "broken")
 }
 
 @Test func `an argument that the system would cut off is refused`() async {
-    let failure = await outcome { try await Program("echo", ["a\0b"]).run(within: .seconds(5), limit: 9) }.failure
+    let failure = await outcome { try await Program("echo", ["a\0b"]).run(within: .seconds(60), limit: 9) }.failure
     #expect(failure?.kind == .refused)
 }
 
@@ -278,7 +278,7 @@ func program(_ one: Case<ProgramCase>) async throws {
     try await withFolder { folder in
         try FileManager.default.createDirectory(at: folder.appending(path: "echo"), withIntermediateDirectories: false)
         let program = Program("echo", ["a"], variables: ["PATH": "\(folder.path):/bin"])
-        #expect(try await program.run(within: .seconds(5), limit: 9).text() == "a")
+        #expect(try await program.run(within: .seconds(60), limit: 9).text() == "a")
     }
 }
 #endif

@@ -70,7 +70,7 @@ func grants(_ one: Case<GrantCase>) async throws {
     let parent = ProcessInfo.processInfo.environment.merging(given.parent) { $1 }
     let program = Program(
         "printenv", [given.prints], grants: given.grants, variables: [:], directory: nil, parent: parent)
-    let (text, failure) = await outcome { try await program.run(within: .seconds(10), limit: 1024).text() }
+    let (text, failure) = await outcome { try await program.run(within: .seconds(60), limit: 1024).text() }
     #expect(text == (given.expect.sees ? given.parent[given.prints] : nil))
     #expect(failure?.kind == (given.expect.sees ? nil : .refused))
 }

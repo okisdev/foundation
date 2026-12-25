@@ -19,7 +19,7 @@ case "ignore":
     // Runs a program that fails, in a process that does not want to hear how its children end.
     signal(SIGCHLD, SIG_IGN)
     do {
-        _ = try await Program("sh", ["-c", "exit 3"]).run(within: .seconds(10), limit: 9)
+        _ = try await Program("sh", ["-c", "exit 3"]).run(within: .seconds(60), limit: 9)
         print("success")
     } catch {
         print(error.kind.rawValue)

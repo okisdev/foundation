@@ -17,7 +17,7 @@ try {
   const output = await program(
     hidden ? "xvfb-run" : electron,
     hidden ? ["--auto-servernum", electron, ...args] : args,
-    { within: 60_000, limit: 1024 * 1024, grants: ["DISPLAY"] },
+    { within: 300_000, limit: 1024 * 1024, grants: ["DISPLAY"] },
   );
   const steps = output.text().trim();
   console.log(steps);

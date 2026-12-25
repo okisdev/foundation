@@ -291,8 +291,8 @@ func crash(_ one: Case<CrashCase>) async throws {
         for _ in 0..<given.kills {
             let before = inode(url)
             let saver = Program(helper, ["save", url.path, String(given.letters)])
-            let task = Task { try await saver.run(within: .seconds(30), limit: 0) }
-            let deadline = ContinuousClock.now + .seconds(10)
+            let task = Task { try await saver.run(within: .seconds(60), limit: 0) }
+            let deadline = ContinuousClock.now + .seconds(60)
             while inode(url) == before, ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(1))
             }

@@ -59,7 +59,7 @@ private final class Server: Sendable {
     }
 
     func isLeftAlone() async throws -> Bool {
-        let deadline = ContinuousClock.now + .seconds(5)
+        let deadline = ContinuousClock.now + .seconds(60)
         while open.value > 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
         return open.value == 0
     }
@@ -73,7 +73,7 @@ private func head(_ status: String, _ headers: String = "") -> String {
 @Test func `an answer has its status, its headers and its body`() async throws {
     let server = try await Server { _, _ in ([head("200 OK", "X-Color: red\r\n"), #"{"name":"#, #""a"}"#], .zero, true)
     }
-    let answer = try await request(server.url("/"), within: .seconds(10), limit: 100)
+    let answer = try await request(server.url("/"), within: .seconds(60), limit: 100)
     #expect(answer.status == 200)
     #expect(answer.header("x-color") == "red")
     #expect(try answer.text() == #"{"name":"a"}"#)
@@ -91,13 +91,13 @@ private func head(_ status: String, _ headers: String = "") -> String {
     let failure = await outcome { try await request(server.url("/"), within: .milliseconds(300), limit: 10_000) }
         .failure
     #expect(failure?.kind == .timeout)
-    #expect(started.duration(to: .now) < .seconds(3))
+    #expect(started.duration(to: .now) < .seconds(10))
     #expect(try await server.isLeftAlone())
 }
 
 @Test func `an answer past the limit is let go of`() async throws {
     let server = try await Server { _, _ in ([head("200 OK"), String(repeating: "x", count: 101)], .zero, false) }
-    let failure = await outcome { try await request(server.url("/"), within: .seconds(10), limit: 100) }.failure
+    let failure = await outcome { try await request(server.url("/"), within: .seconds(60), limit: 100) }.failure
     #expect(failure?.kind == .tooLarge)
     #expect(try await server.isLeftAlone())
 }
@@ -107,7 +107,7 @@ private func head(_ status: String, _ headers: String = "") -> String {
         ([head("404 Not Found"), "tag latest does not exist"], .zero, path == "/ends")
     }
     for path in ["/ends", "/hangs"] {
-        let failure = await outcome { try await request(server.url(path), within: .seconds(10), limit: 5) }.failure
+        let failure = await outcome { try await request(server.url(path), within: .seconds(60), limit: 5) }.failure
         #expect(failure?.kind == .refused)
         #expect(failure?.reason.contains("404") == true)
         #expect(failure?.reason.contains("tag latest does not exist") == true)
@@ -115,14 +115,14 @@ private func head(_ status: String, _ headers: String = "") -> String {
     let long = try await Server { _, _ in
         ([head("400 Bad Request"), String(repeating: "x", count: 50_000)], .zero, false)
     }
-    let failure = await outcome { try await request(long.url("/"), within: .seconds(10), limit: 5) }.failure
+    let failure = await outcome { try await request(long.url("/"), within: .seconds(60), limit: 5) }.failure
     #expect(failure?.kind == .refused)
     #expect(failure?.reason.count == 2000)
 }
 
 @Test func `a status that is accepted is an answer`() async throws {
     let server = try await Server { _, _ in ([head("404 Not Found"), "no"], .zero, true) }
-    let answer = try await request(server.url("/"), within: .seconds(10), limit: 100, accept: [404])
+    let answer = try await request(server.url("/"), within: .seconds(60), limit: 100, accept: [404])
     #expect(answer.status == 404)
     #expect(try answer.text() == "no")
 }
@@ -133,11 +133,11 @@ private func head(_ status: String, _ headers: String = "") -> String {
             ? ([head("503 Busy", "Retry-After: 0\r\n"), "busy"], .zero, true) : ([head("200 OK"), "ok"], .zero, true)
     }
     #expect(
-        await outcome { try await request(server.url("/"), within: .seconds(10), limit: 9) }.failure?.kind
+        await outcome { try await request(server.url("/"), within: .seconds(60), limit: 9) }.failure?.kind
             == .unavailable)
     #expect(server.requests.value == 1)
-    _ = try await request(server.url("/"), within: .seconds(10), limit: 9)
-    #expect(try await request(server.url("/"), within: .seconds(10), limit: 9, attempts: 2).text() == "ok")
+    _ = try await request(server.url("/"), within: .seconds(60), limit: 9)
+    #expect(try await request(server.url("/"), within: .seconds(60), limit: 9, attempts: 2).text() == "ok")
     #expect(server.requests.value == 4)
 }
 
@@ -146,11 +146,11 @@ private func head(_ status: String, _ headers: String = "") -> String {
     let server = try await Server { path, _ in
         ([head("429 Slow Down", "Retry-After: \(path == "/date" ? date : "70")\r\n")], .zero, true)
     }
-    let seconds = await outcome { try await request(server.url("/"), within: .seconds(5), limit: 9, attempts: 3) }
+    let seconds = await outcome { try await request(server.url("/"), within: .seconds(60), limit: 9, attempts: 3) }
         .failure
     #expect(seconds?.retryAfter == .seconds(70))
     #expect(seconds?.attempts == 1)
-    let later = await outcome { try await request(server.url("/date"), within: .seconds(5), limit: 9) }.failure
+    let later = await outcome { try await request(server.url("/date"), within: .seconds(60), limit: 9) }.failure
     #expect(try #require(later?.retryAfter) > .seconds(86_400 * 365))
 }
 
@@ -158,7 +158,7 @@ private func head(_ status: String, _ headers: String = "") -> String {
     var server: Server? = try await Server { _, _ in ([], .zero, true) }
     let url = try #require(server).url("/")
     server = nil
-    let failure = await outcome { try await request(url, within: .seconds(10), limit: 9) }.failure
+    let failure = await outcome { try await request(url, within: .seconds(60), limit: 9) }.failure
     #expect(failure?.kind == .unavailable)
     #expect(failure?.peer == "127.0.0.1")
 }

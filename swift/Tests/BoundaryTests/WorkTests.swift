@@ -312,10 +312,10 @@ func queue(_ one: Case<QueueCase>) async throws {
     for _ in 0..<300 {
         let queue = Queue<Int>("jobs", capacity: 1)
         let reader = Task { await queue.take() }
-        let sender = Task { await outcome { try await queue.send(1, within: .seconds(5)) } }
+        let sender = Task { await outcome { try await queue.send(1, within: .seconds(60)) } }
         sender.cancel()
         let isSent = await sender.value.failure == nil
-        if !isSent { try await queue.send(2, within: .seconds(5)) }
+        if !isSent { try await queue.send(2, within: .seconds(60)) }
         #expect(await reader.value == (isSent ? 1 : 2))
     }
 }

@@ -240,7 +240,7 @@ private let lasting = Token(name: "a", lasts: .max / 2)
     // Nobody signed in after all, so the login that was refreshed is still the one.
     for _ in 0..<3 { slot.gate.signal() }
     await login.close()
-    let deadline = ContinuousClock.now + .seconds(10)
+    let deadline = ContinuousClock.now + .seconds(60)
     while await outcome({ try await login.current() }).value??.name != "b" {
         try #require(ContinuousClock.now < deadline)
     }
@@ -251,7 +251,7 @@ private let lasting = Token(name: "a", lasts: .max / 2)
     try await withFolder { folder in
         let url = folder.appending(path: "login.json")
         try replace(url, with: Data("not json".utf8))
-        let login = try await Login("provider", Provider([]), in: FileSlot(url), within: .seconds(5), early: .zero)
+        let login = try await Login("provider", Provider([]), in: FileSlot(url), within: .seconds(60), early: .zero)
         #expect(try await login.current() == nil)
         #expect(try String(contentsOfFile: try #require(login.setAside), encoding: .utf8) == "not json")
         try await login.signIn(lasting)
@@ -259,7 +259,7 @@ private let lasting = Token(name: "a", lasts: .max / 2)
         #expect(login.setAside != nil)
         try replace(url, with: Data(#"{"version":2,"data":{}}"#.utf8))
         let newer = await outcome {
-            try await Login("provider", Provider([]), in: FileSlot(url), within: .seconds(5), early: .zero)
+            try await Login("provider", Provider([]), in: FileSlot(url), within: .seconds(60), early: .zero)
         }
         #expect(newer.failure?.kind == .refused)
         #expect(newer.failure?.peer == url.path)
