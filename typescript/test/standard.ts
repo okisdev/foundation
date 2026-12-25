@@ -83,11 +83,13 @@ export function expectTook(actual: number, expected: readonly [number, number] |
   expect(actual).toBeLessThanOrEqual(expected[1] + 2);
 }
 
-/** What a promise came to, with the time it took on the clock in use. */
-export async function outcome<T>(promise: Promise<T>): Promise<{ value?: T; error?: unknown; took: number }> {
+/** What a promise came to, with the time it took on the clock in use. A step that begins with something slow, such as starting a program, is counted from its beginning. */
+export async function outcome<T>(
+  step: Promise<T> | (() => Promise<T>),
+): Promise<{ value?: T; error?: unknown; took: number }> {
   const started = performance.now();
   try {
-    const value = await promise;
+    const value = await (typeof step === "function" ? step() : step);
     return { value, took: performance.now() - started };
   } catch (error) {
     return { error, took: performance.now() - started };

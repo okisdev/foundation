@@ -377,7 +377,7 @@ cases<RunCase>(
   { case: [...PROGRAM, "within"], expect: [...ENDS, "answer", "answerLength", "status"] },
   async ({ within, expect: expected, ...given }) => {
     const { path, args, options, check } = prepare(given);
-    const { value, error, took } = await outcome(program(path, args, { ...options, within }));
+    const { value, error, took } = await outcome(() => program(path, args, { ...options, within }));
     const text = await outcome((async () => value?.text())());
     if (expected.answerLength === undefined) expect(text.value).toBe(expected.answer);
     else expect(text.value).toHaveLength(expected.answerLength);
@@ -409,7 +409,7 @@ cases<LinesCase>(
         if (lines.length === stopAfter) break;
       }
     };
-    const { error, took } = await outcome(following());
+    const { error, took } = await outcome(following);
     expect(lines).toEqual(expected.lines);
     expectFailure(error, expected.failure);
     expectTook(took, expected.took);

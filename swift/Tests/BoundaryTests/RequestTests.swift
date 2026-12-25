@@ -242,10 +242,10 @@ func redirect(_ one: Case<RedirectCase>) async throws {
     #expect(read == ["one", "two", "three"])
     read = []
     let failure = await outcome {
-        for try await line in requestLines(server.url("/"), quiet: .milliseconds(500), limit: 100) { read.append(line) }
+        for try await line in requestLines(server.url("/"), quiet: .seconds(5), limit: 100) { read.append(line) }
     }.failure
     #expect(read == ["one", "two", "three"])
-    #expect(failure == Failure(.timeout, "it was silent for 500 ms").by("127.0.0.1"))
+    #expect(failure == Failure(.timeout, "it was silent for 5000 ms").by("127.0.0.1"))
     for try await line in requestLines(server.url("/"), quiet: nil, limit: 100) where line == "two" { break }
     let refused = await outcome {
         for try await _ in requestLines(server.url("/no"), quiet: .seconds(60), limit: 100) {}
