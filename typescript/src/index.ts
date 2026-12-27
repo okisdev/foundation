@@ -29,6 +29,7 @@ export {
   type Values,
 } from "./failure.ts";
 export { accept, compare, type Identity, type Match } from "./identity.ts";
+export { type LanguageOptions, pickLanguage } from "./language.ts";
 export {
   type Link,
   type LinkOptions,

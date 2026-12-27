@@ -1,4 +1,11 @@
-import { type Code, codeMeaning, type FailureData, type Handlers, meaning } from "@okisdev/foundation";
+import {
+  type Code,
+  codeMeaning,
+  type FailureData,
+  type Handlers,
+  meaning,
+  pickLanguage,
+} from "@okisdev/foundation";
 
 import { told } from "./calls.ts";
 
@@ -32,7 +39,7 @@ const german: Handlers<typeof told, string> = {
   cancelled: () => "Es wurde abgebrochen.",
 };
 
-const language = navigator.language.startsWith("de") ? german : english;
+const language = { en: english, de: german }[pickLanguage(["en", "de"], { preferred: navigator.languages })];
 
 export const words = (failure: FailureData): string => meaning(failure, told, language);
 export const codeWords = (code: Code): string => codeMeaning(code, told, language.codes) ?? code.code;

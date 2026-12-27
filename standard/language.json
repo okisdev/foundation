@@ -1,0 +1,43 @@
+{
+  "pick": [
+    { "id": "pick-chosen", "rule": "language.1", "says": "what the person chose goes first", "speaks": ["en", "de"], "chosen": "de", "preferred": ["en-US"], "expect": "de" },
+    { "id": "pick-follows", "rule": "language.1", "says": "without a choice it follows the system", "speaks": ["en", "de"], "preferred": ["de-AT"], "expect": "de" },
+    { "id": "pick-second", "rule": "language.1", "says": "every language of the system counts", "speaks": ["en", "ja"], "preferred": ["it-IT", "ja-JP", "en-GB"], "expect": "ja" },
+    { "id": "pick-none", "rule": "language.1", "says": "an app that speaks none of them uses its first", "speaks": ["en", "de"], "preferred": ["nl-NL"], "expect": "en" },
+    { "id": "pick-nothing-known", "rule": "language.1", "says": "so does one that knows nothing about the person", "speaks": ["en", "de"], "preferred": [], "expect": "en" },
+    { "id": "pick-choice-gone", "rule": "language.1", "says": "a choice that the app does not speak any more counts as none", "speaks": ["en", "de"], "chosen": "fr", "preferred": ["de-DE"], "expect": "de" },
+    { "id": "pick-choice-near", "rule": "language.1", "says": "a choice is read like any other tag", "speaks": ["en", "pt-BR"], "chosen": "PT_br", "preferred": ["en"], "expect": "pt-BR" },
+    { "id": "pick-other-region", "rule": "language.2", "says": "another region is better than another language", "speaks": ["en", "pt-BR"], "preferred": ["pt-PT", "en"], "expect": "pt-BR" },
+    { "id": "pick-same-region", "rule": "language.2", "says": "the same region goes first", "speaks": ["en-US", "en-GB"], "preferred": ["en-GB"], "expect": "en-GB" },
+    { "id": "pick-order-before-region", "rule": "language.2", "says": "the order of the person goes before the region", "speaks": ["en-GB", "de"], "preferred": ["en-AU", "de"], "expect": "en-GB" },
+    { "id": "pick-taiwan", "rule": "language.2", "says": "the region says which chinese it is", "speaks": ["en", "zh-Hans", "zh-Hant"], "preferred": ["zh-TW"], "expect": "zh-Hant" },
+    { "id": "pick-hong-kong", "rule": "language.2", "says": "also in hong kong", "speaks": ["en", "zh-Hans", "zh-Hant"], "preferred": ["zh-HK", "en"], "expect": "zh-Hant" },
+    { "id": "pick-macao", "rule": "language.2", "says": "and in macao", "speaks": ["en", "zh-Hans", "zh-Hant"], "preferred": ["zh-MO"], "expect": "zh-Hant" },
+    { "id": "pick-mainland", "rule": "language.2", "says": "elsewhere it is the simplified one", "speaks": ["en", "zh-Hans", "zh-Hant"], "preferred": ["zh-SG"], "expect": "zh-Hans" },
+    { "id": "pick-script-before-region", "rule": "language.2", "says": "a script says more than a region", "speaks": ["en", "zh-Hans", "zh-Hant"], "preferred": ["zh-Hans-HK"], "expect": "zh-Hans" },
+    { "id": "pick-app-region", "rule": "language.2", "says": "the tag of an app is read in the same way", "speaks": ["en", "zh-CN", "zh-TW"], "preferred": ["zh-Hant-MO"], "expect": "zh-TW" },
+    { "id": "pick-other-script", "rule": "language.2", "says": "another script does not count when the person named something else", "speaks": ["fr", "zh-Hans", "en"], "preferred": ["zh-TW", "en"], "expect": "en" },
+    { "id": "pick-other-script-last", "rule": "language.2", "says": "but it is better than a language they did not name", "speaks": ["en", "zh-Hans"], "preferred": ["zh-TW"], "expect": "zh-Hans" },
+    { "id": "pick-script-unnamed", "rule": "language.2", "says": "a script that nobody named is the same", "speaks": ["en", "sr"], "preferred": ["sr-Latn-RS"], "expect": "sr" },
+    { "id": "pick-script-named", "rule": "language.2", "says": "one that both named is compared", "speaks": ["en", "sr-Cyrl", "sr-Latn"], "preferred": ["sr-Latn-RS"], "expect": "sr-Latn" },
+    { "id": "pick-no-tag", "rule": "language.2", "says": "what is no tag is skipped", "speaks": ["en", "ja"], "preferred": ["", "C", "not a tag", "ja"], "expect": "ja" },
+    { "id": "pick-empty-part", "rule": "language.2", "says": "a tag with an empty part is none", "speaks": ["en", "de", "ja"], "preferred": ["de--DE", "de-", "ja"], "expect": "ja" },
+    { "id": "pick-line", "rule": "language.2", "says": "what is around a tag does not matter", "speaks": ["en", "de"], "preferred": ["\n de "], "expect": "de" },
+    { "id": "pick-three-letters", "rule": "language.2", "says": "a language of three letters is not one of two", "speaks": ["en", "fi"], "preferred": ["fil-PH"], "expect": "en" },
+    { "id": "pick-extension", "rule": "language.2", "says": "what follows the region does not matter", "speaks": ["en", "de"], "preferred": ["de-DE-u-co-phonebk"], "expect": "de" }
+  ],
+  "accepted": [
+    { "id": "accepted-order", "rule": "language.3", "says": "the order holds among equals", "header": "de-AT, en", "expect": ["de-AT", "en"] },
+    { "id": "accepted-q", "rule": "language.3", "says": "the highest goes first", "header": "en;q=0.5, de, fr;q=0.8", "expect": ["de", "fr", "en"] },
+    { "id": "accepted-zero", "rule": "language.3", "says": "one that is not wanted is left out", "header": "de, en;q=0", "expect": ["de"] },
+    { "id": "accepted-star", "rule": "language.3", "says": "a star names none", "header": "de;q=0.9, *;q=0.5", "expect": ["de"] },
+    { "id": "accepted-spaces", "rule": "language.3", "says": "spaces do not matter", "header": " de ; q=0.2 ,en ;q=0.3", "expect": ["en", "de"] },
+    { "id": "accepted-odd-q", "rule": "language.3", "says": "a weight that makes no sense is none", "header": "de;q=high, en;q=0.1", "expect": ["en"] },
+    { "id": "accepted-hex-q", "rule": "language.3", "says": "nor does one that only some languages call a number", "header": "de;q=0x1, en;q=0.1, fr;q=1e0", "expect": ["en"] },
+    { "id": "accepted-large-q", "rule": "language.3", "says": "nobody can want a language more than fully", "header": "de;q=7, en", "expect": ["en"] },
+    { "id": "accepted-missing", "rule": "language.3", "says": "without the header there are none", "header": null, "expect": [] },
+    { "id": "accepted-empty", "rule": "language.3", "says": "nor with an empty one", "header": "", "expect": [] },
+    { "id": "accepted-long", "rule": "language.3", "says": "only the first 1,000 characters count", "header": "en, xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, de", "expect": ["en"] },
+    { "id": "accepted-parameters", "rule": "language.3", "says": "other parameters do not matter", "header": "de;level=1;q=0.5, en", "expect": ["en", "de"] }
+  ]
+}

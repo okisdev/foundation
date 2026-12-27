@@ -15,6 +15,7 @@ A call without a deadline hangs. A task that dies in the background stays dead. 
 | [Link](standard/link.md) | Whether both ends understand each other, when a silent connection has ended, and what was missed | `Link` | `openLink` | `Link` |
 | [Delivery](standard/delivery.md) | What still has to arrive, and what never did | `delivery::deliver`, `Outbox` | `deliver`, `openOutbox`, `periods` | `deliver`, `Outbox`, `periods` |
 | [Service](standard/service.md) | Who may ask, how much and how often, and what they hear | `service` | `/service` | |
+| [Language](standard/language.md) | Which of its languages the app speaks with this person | `language::pick` | `pickLanguage` | `pickLanguage` |
 | [Log](standard/log.md) | What happened when nobody was there, and what of it may leave the machine | `log`, `log::File` | `log`, and `fileLog` in `/node` | `Log`, `FileLog` |
 | [View](standard/view.md) | What a person sees meanwhile, and how a window or a client stays up to date | `View`, `Latest` | `View`, `view`, `Latest` | `Shown`, `Latest` |
 
@@ -96,6 +97,8 @@ parent_config: https://raw.githubusercontent.com/okisdev/foundation/v0.0.4/swift
 ### What a person reads
 
 A failure has a `reason` for the one who repairs the program, and a [code](standard/failure.md) for the person in front of it. Declare the codes of the app in one place that its service and its clients share, and let one function in each client find the words with `meaning`, in the string catalog or the message files that the app has already. It does not compile when it misses a code or a kind.
+
+Which language that is, `pickLanguage` finds out from what the person chose and what their system prefers. Store only what they chose. In an Apple app the system picks the language of the string catalog by itself, so it is for texts that come from elsewhere.
 
 ### What happened when nobody was there
 

@@ -14,6 +14,7 @@ Software breaks at its boundaries: where it calls something, runs something, sto
 | Service | Somebody else asks this program for something. Who may, how much, and what do they hear? | [service.md](service.md) | [service.json](service.json) |
 | Login | Someone has signed in, and that can end at any time. Is it still true? | [login.md](login.md) | [login.json](login.json) |
 | View | What does a person see before, during, and after all of that? | [view.md](view.md) | [view.json](view.json) |
+| Language | Someone is in front of it. Which of its languages does it speak? | [language.md](language.md) | [language.json](language.json) |
 | Log | It failed yesterday, and nobody was there. What happened? | [log.md](log.md) | [log.json](log.json) |
 | CI | A change wants to reach people. What is proven first, and how long does everyone wait? | [ci.md](ci.md) | [ci.json](ci.json) |
 

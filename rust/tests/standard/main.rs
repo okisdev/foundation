@@ -8,6 +8,7 @@
 mod call;
 mod failure;
 mod identity;
+mod language;
 mod link;
 mod log;
 mod login;
@@ -19,10 +20,11 @@ mod work;
 
 use support::{Expected, Report, cases, file};
 
-const RUNNERS: [&str; 12] = [
+const RUNNERS: [&str; 14] = [
     include_str!("call.rs"),
     include_str!("failure.rs"),
     include_str!("identity.rs"),
+    include_str!("language.rs"),
     include_str!("link.rs"),
     include_str!("log.rs"),
     include_str!("login.rs"),
@@ -32,6 +34,8 @@ const RUNNERS: [&str; 12] = [
     include_str!("work.rs"),
     // It needs a time of day that the test sets, so the crate runs it.
     include_str!("delivery.rs"),
+    // Runs `language.pick`, because an app names its languages in the code.
+    include_str!("../../src/language.rs"),
     // Runs `identity.caller`.
     include_str!("../../src/identity.rs"),
 ];
@@ -59,8 +63,8 @@ const UNSUPPORTED: [(&str, &str); 4] = [
 #[test]
 fn every_group_of_the_standard_is_run() {
     let boundaries = [
-        "call", "delivery", "failure", "identity", "link", "log", "login", "service", "state",
-        "view", "work",
+        "call", "delivery", "failure", "identity", "language", "link", "log", "login", "service",
+        "state", "view", "work",
     ];
     for boundary in boundaries {
         for group in file(boundary).keys() {
