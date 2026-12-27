@@ -12,6 +12,7 @@ private let servesNobody = "an app for a Mac, a phone, or a watch asks services 
 let unsupported: [String: String] = [
     "identity.token":
         "the package has no way to check a token, so a service brings one and `accept` tells its answers apart",
+    "language.accepted": servesNobody,
     "service.body": servesNobody,
     "service.tries": servesNobody,
     "service.signature": servesNobody,

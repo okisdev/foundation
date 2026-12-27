@@ -51,7 +51,7 @@ The app declares its codes and their values in one place. What it shows is the f
 
 The last one is always there, so a client that is older than its service still has something to say. Code that finds the words handles every code, both values of `about`, and all six kinds, and does not compile when it misses one.
 
-No sentence for a person crosses from one program to another, because only the side that shows it knows the language. A program that writes to someone who is not there, by mail or by notification, is the side that shows it, so it has to know the language of that person.
+No sentence for a person crosses from one program to another, because only the side that shows it knows the language. A program that writes to someone who is not there, by mail or by notification, is the side that shows it, so it has to know the [language](language.md) of that person.
 
 The standard uses two codes itself, for what [work](work.md) can miss on every platform: `no_network` and `in_background`.
 
