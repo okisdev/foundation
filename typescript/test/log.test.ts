@@ -1,4 +1,13 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -286,14 +295,16 @@ test("a log that had a larger size before keeps its newest lines", async () => {
   log.to(fileLog(path, { size: 100_000 }));
   for (let n = 1; n <= 500; n++) log.info("test", "numbered", { with: { n } });
   await log.flush(1000);
-  const kept = fileLog(path, { size: 2000 });
+  // What a crash cut off takes no room.
+  appendFileSync(path, "x".repeat(1000));
+  const kept = fileLog(path, { size: 4000 });
   log.to(kept);
   log.info("test", "numbered", { with: { n: 501 } });
   await log.flush(1000);
   expect((await kept.records()).at(-1)!.with).toEqual({ n: 501 });
   expect((await kept.records()).at(-2)!.with).toEqual({ n: 500 });
   const sizes = readdirSync(folder).map((name) => statSync(join(folder, name)).size);
-  expect(Math.max(...sizes)).toBeLessThanOrEqual(1000);
+  expect(Math.max(...sizes)).toBeLessThanOrEqual(2000);
 });
 
 test("a log that is too small for anything does not try forever", async () => {

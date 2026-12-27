@@ -52,7 +52,7 @@ function print(record: LogRecord): void {
 
 interface Output {
   writableNeedDrain?: boolean;
-  once?: (event: "drain", listener: () => void) => void;
+  once?: (event: "drain" | "close", listener: () => void) => void;
 }
 
 /** In Node, the console keeps in memory what the reader of the error output has not taken yet, without a limit. */
@@ -60,7 +60,11 @@ async function drained(): Promise<void> {
   const { process } = globalThis as { process?: { stderr?: Output } };
   const output = process?.stderr;
   if (output?.writableNeedDrain !== true) return;
-  await new Promise<void>((resolve) => output.once?.("drain", resolve));
+  // One that is closed never drains.
+  await new Promise<void>((resolve) => {
+    output.once?.("drain", resolve);
+    output.once?.("close", resolve);
+  });
 }
 
 class Log {

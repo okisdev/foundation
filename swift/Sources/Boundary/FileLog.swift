@@ -99,7 +99,11 @@ private final class Pages: @unchecked Sendable {
         file = open(path, O_RDWR | O_CREAT | O_APPEND | O_CLOEXEC, 0o600)
         guard file >= 0, fstat(file, &status) == 0 else { throw posix() }
         // Both can be there already, and others could read them.
-        guard fchmod(file, 0o600) == 0, chmod(old, 0o600) == 0 || errno == ENOENT else { throw posix() }
+        guard fchmod(file, 0o600) == 0, chmod(old, 0o600) == 0 || errno == ENOENT else {
+            let failure = posix()
+            leave()
+            throw failure
+        }
         size = Int(status.st_size)
         var last: UInt8 = 0
         isTorn = size > 0 && (pread(file, &last, 1, off_t(size - 1)) != 1 || last != UInt8(ascii: "\n"))

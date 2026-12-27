@@ -85,7 +85,7 @@ export class FileLog implements LogPlace {
     if (!this.#isWhole) {
       for (const path of [`${this.#path}.old`, this.#path]) {
         await shorten(path, this.#half);
-        await chmod(path, 0o600).catch(unlessMissing(undefined));
+        if (await isFile(path)) await chmod(path, 0o600);
       }
       if (await this.#isCut()) await append(this.#path, Buffer.from("\n"));
       this.#isWhole = true;
@@ -122,13 +122,18 @@ export class FileLog implements LogPlace {
   }
 }
 
-/** Keeps the newest lines that fit, of a log that had a larger size before. */
+/** Keeps the newest whole lines that fit, of a log that had a larger size before. */
 async function shorten(path: string, most: number): Promise<void> {
-  if ((await sizeOf(path)) <= most) return;
+  const size = await sizeOf(path);
+  if (size < most || !(await isFile(path))) return;
   // One byte more, to see whether a line begins right there.
   const end = (await readFile(path)).subarray(-most - 1);
-  const begin = end.indexOf("\n") + 1;
-  await replace(path, begin === 0 ? "" : end.subarray(begin));
+  const begin = size > most ? end.indexOf("\n") + 1 : 0;
+  await replace(path, end.subarray(begin, end.lastIndexOf("\n") + 1));
+}
+
+async function isFile(path: string): Promise<boolean> {
+  return stat(path).then((found) => found.isFile(), unlessMissing(false));
 }
 
 async function append(path: string, bytes: Uint8Array): Promise<void> {

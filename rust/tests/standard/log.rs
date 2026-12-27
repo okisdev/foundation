@@ -424,6 +424,12 @@ fn a_log_that_is_just_full_keeps_its_last_line() {
         let size = u64::try_from(line.len() * 2).unwrap();
         assert_eq!(File::open(&path, size).unwrap().records().unwrap().len(), 1);
     }
+    // What a crash cut off takes no room.
+    let text = format!("{line}{}", "x".repeat(line.len()));
+    replace(&path, text.as_bytes()).unwrap();
+    let size = u64::try_from(line.len() * 2).unwrap();
+    File::open(&path, size).unwrap();
+    assert!(fs::metadata(&path).unwrap().len() < size / 2);
 }
 
 #[test]

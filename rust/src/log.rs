@@ -467,9 +467,10 @@ fn ends_with_line(path: &Path) -> io::Result<bool> {
 #[cfg(unix)]
 fn for_owner(path: &Path) -> io::Result<()> {
     let mode = std::os::unix::fs::PermissionsExt::from_mode(0o600);
-    match fs::set_permissions(path, mode) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        done => done,
+    match fs::metadata(path) {
+        Ok(found) if found.is_file() => fs::set_permissions(path, mode),
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
     }
 }
 
@@ -478,26 +479,32 @@ fn for_owner(_: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Keeps the newest lines that fit, for a log that had a larger size before.
+/// Keeps the newest whole lines that fit, for a log that had a larger size before.
 fn shorten(path: &Path, most: u64) -> io::Result<()> {
-    let mut file = match fs::File::open(path) {
+    let size = match fs::metadata(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        file => file?,
+        found => found?.len(),
     };
-    let size = file.metadata()?.len();
-    if size < most || (size == most && ends_with_line(path)?) {
+    if size < most {
         return Ok(());
     }
-    // From one byte earlier, to see whether a line begins right there. A line that was cut off needs one more to end it.
+    let mut file = fs::File::open(path)?;
+    // From one byte earlier, to see whether a line begins right there.
     file.seek(SeekFrom::Start((size - most).saturating_sub(1)))?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)?;
-    if size == most {
-        // Nothing is before the first line, so it has to go to make room.
-        bytes.drain(..1);
-    }
-    let begin = bytes.iter().position(|byte| *byte == b'\n');
-    replace(path, begin.map_or(&[], |end| &bytes[end + 1..]))
+    let is_end = |byte: &u8| *byte == b'\n';
+    let begin = if size > most {
+        bytes
+            .iter()
+            .position(is_end)
+            .map_or(bytes.len(), |at| at + 1)
+    } else {
+        0
+    };
+    let kept = &bytes[begin..];
+    let end = kept.iter().rposition(is_end).map_or(0, |at| at + 1);
+    replace(path, &kept[..end])
 }
 
 /// A thread that panicked while it held one of these left nothing half done.
