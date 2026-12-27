@@ -220,7 +220,7 @@ impl Failure {
                 code,
                 ..Self::new(kind, self.reason.clone())
             },
-            (true, false) if kind != Kind::Cancelled => Self {
+            (true, false) => Self {
                 code,
                 ..Self::new(kind, "")
             },

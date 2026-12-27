@@ -268,9 +268,8 @@ export class Queue<T> {
     await call(this.#name, { within, signal }, place).catch((error: unknown) => {
       // It is in the queue, however late the call noticed.
       if (placed) return;
-      const { kind, reason, peer, attempts } = Failure.from(error);
-      const why = kind === "timeout" ? `it stayed full, ${reason}` : reason;
-      throw new Failure(kind, why, { peer, attempts, cause: error });
+      const failure = Failure.from(error);
+      throw failure.kind === "timeout" ? failure.because(`it stayed full, ${failure.reason}`) : failure;
     });
   }
 

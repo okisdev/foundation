@@ -1,3 +1,5 @@
+import { isPlain } from "./plain.ts";
+
 /** What went wrong, as one of six kinds that every implementation of the standard shares. Only `unavailable` can pass by itself. */
 export type Kind = "timeout" | "unavailable" | "refused" | "too_large" | "broken" | "cancelled";
 
@@ -223,7 +225,7 @@ export function parseFailure(data: unknown): Failure | undefined {
 /** What a newer program says beside texts and numbers is left out. */
 export function parseCode(code: unknown, values: unknown): Code | undefined {
   if (typeof code !== "string") return undefined;
-  const entries = typeof values === "object" && values !== null ? Object.entries(values) : [];
+  const entries = isPlain(values) && !Array.isArray(values) ? Object.entries(values) : [];
   const known = entries.filter(([, value]) => typeof value === "string" || typeof value === "number");
   return { code, ...(known.length > 0 && { with: Object.fromEntries(known) }) };
 }

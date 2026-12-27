@@ -59,6 +59,7 @@
     { "id": "status-peer-cancelled", "rule": "service.5", "says": "one that went away hears nothing of a peer either", "failure": { "kind": "cancelled", "reason": "it was closed", "peer": "database" }, "expect": { "status": 499, "failure": { "kind": "cancelled", "reason": "" } } },
     { "id": "status-code", "rule": "service.5", "says": "the code and its values are for the one who asked", "failure": { "kind": "refused", "reason": "music is there already", "code": "folder_exists", "with": { "name": "music" } }, "expect": { "status": 400, "failure": { "kind": "refused", "reason": "music is there already", "code": "folder_exists", "with": { "name": "music" } } } },
     { "id": "status-code-inside", "rule": "service.5", "says": "also when the words are not", "failure": { "kind": "unavailable", "reason": "shard 7 is moving", "code": "maintenance" }, "expect": { "status": 503, "failure": { "kind": "unavailable", "reason": "", "code": "maintenance" } } },
+    { "id": "status-code-cancelled", "rule": "service.5", "says": "and when somebody went away", "failure": { "kind": "cancelled", "reason": "the import was stopped", "code": "stopped" }, "expect": { "status": 499, "failure": { "kind": "cancelled", "reason": "", "code": "stopped" } } },
     { "id": "status-peer-code", "rule": "service.5", "says": "the code of a peer was not chosen for them", "failure": { "kind": "refused", "reason": "no such column", "peer": "database", "code": "no_column", "with": { "name": "secret" } }, "expect": { "status": 502, "failure": { "kind": "broken", "reason": "" } } }
   ]
 }
