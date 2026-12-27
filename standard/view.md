@@ -8,13 +8,13 @@ A view is what a person sees of something that takes time or can fail: a list, a
 
 | State | What a person sees |
 | --- | --- |
-| `{ "state": "off", "reason": "…" }` | It is turned off or not supported here, and how to turn it on. |
+| `{ "state": "off", "code": "…" }` | It is turned off or not supported here, and how to turn it on. |
 | `{ "state": "loading", "until": 5000 }` | It is on its way. |
 | `{ "state": "ready", "value": … }` | The value. |
-| `{ "state": "stale", "value": …, "reason": "…" }` | The last value, and why it is not newer. |
-| `{ "state": "failed", "reason": "…" }` | What went wrong, and a way to try again. |
+| `{ "state": "stale", "value": …, "failure": … }` | The last value, and why it is not newer. |
+| `{ "state": "failed", "failure": … }` | What went wrong, and a way to try again. |
 
-`off` is a state of its own, because something that will never arrive must not look as if it were on its way. Asking for the value does not leave it, only turning it on does. Code that shows a view handles all five, and does not compile when it misses one.
+`off` is a state of its own, because something that will never arrive must not look as if it were on its way. Asking for the value does not leave it, only turning it on does. It is no failure, so it has a code and its values, as [failure.3](failure.md) describes them, and nothing else. `stale` and `failed` hold the whole [failure](failure.md), so that whoever shows it can tell a person who has to sign in from one who has to wait. Code that shows a view handles all five, and does not compile when it misses one.
 
 ### view.2 Loading ends
 
@@ -45,12 +45,11 @@ A number means nothing but "another one". Each start of a program begins at a ra
 | `{ "load": 5000 }` | Someone asks for the value and allows it until then. |
 | `{ "on": 5000 }` | It is turned on, and the value is allowed until then. |
 | `{ "value": … }` | The value arrives. |
-| `{ "failure": "…" }` | It fails with this reason. |
-| `{ "denied": "…" }` | The person may not see it, for this reason. |
+| `{ "failure": … }` | It fails like this. |
 | `{ "at": 6000 }` | Time passes to this moment. |
-| `{ "off": "…" }` | It is turned off for this reason. |
+| `{ "off": … }` | It is turned off, with this `code` and its values. |
 
-`expect` is the state afterwards, exactly as it is written here. For a case with `reasonIncludes`, that is a part of its reason.
+`expect` is the state afterwards, exactly as it is written here, and its `failure` as in every file.
 
 `latest` follows a value that begins as `a`.
 

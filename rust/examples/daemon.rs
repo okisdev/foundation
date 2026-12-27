@@ -4,13 +4,14 @@
 
 use std::{
     collections::BTreeMap,
+    io::ErrorKind,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use foundation::{
-    Call, Failure, Kind, Store, View, Work, call,
+    Call, Failure, Kind, Meaning, Store, View, Work, call, codes,
     identity::{accept, me},
     state::{Stored, World},
     work::Run,
@@ -21,6 +22,14 @@ use tokio::{io::AsyncWriteExt, net::UnixListener};
 const SECOND: Duration = Duration::from_secs(1);
 
 type Shown = Arc<Mutex<View<Vec<String>>>>;
+
+codes! {
+    /// What this app tells a person beside what every failure says.
+    enum Problem {
+        InTheWay { name: String } = "in_the_way",
+        NotStarted = "not_started",
+    }
+}
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Wanted {
@@ -51,7 +60,11 @@ impl World for Folders {
     }
 
     async fn apply(&mut self, name: &String, (): &()) -> Result<(), Failure> {
-        Ok(std::fs::create_dir(self.0.join(name))?)
+        std::fs::create_dir(self.0.join(name)).map_err(|error| match error.kind() {
+            ErrorKind::AlreadyExists => Failure::refused("something else has that name")
+                .coded(Problem::InTheWay { name: name.clone() }),
+            _ => error.into(),
+        })
     }
 
     async fn remove(&mut self, name: &String) -> Result<(), Failure> {
@@ -132,6 +145,26 @@ async fn ask(socket: &Path) -> Result<View<Vec<String>>, Failure> {
         .await
 }
 
+/// What a person reads. An app in several languages looks the sentences up here, and nowhere else.
+fn words(failure: &Failure) -> String {
+    match failure.meaning() {
+        Meaning::Code(problem) => explain(Some(problem)),
+        Meaning::Denied => "you may not see the folders".to_owned(),
+        Meaning::Busy => "too many questions, wait a moment".to_owned(),
+        Meaning::Timeout | Meaning::Unavailable => "the folders cannot be reached now".to_owned(),
+        Meaning::Refused | Meaning::TooLarge => "that is not possible".to_owned(),
+        Meaning::Broken | Meaning::Cancelled => "something went wrong".to_owned(),
+    }
+}
+
+fn explain(problem: Option<Problem>) -> String {
+    match problem {
+        Some(Problem::InTheWay { name }) => format!("something else is called {name}"),
+        Some(Problem::NotStarted) => "it was not started".to_owned(),
+        None => "this version cannot say why".to_owned(),
+    }
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Failure> {
     let root = std::env::temp_dir().join(format!("foundation-{}", std::process::id()));
@@ -143,7 +176,7 @@ async fn main() -> Result<(), Failure> {
         folders: folders.into(),
     })?;
 
-    let shown: Shown = Arc::new(Mutex::new(View::off("not started").on(now() + 5000)));
+    let shown: Shown = Arc::new(Mutex::new(View::off(Problem::NotStarted).on(now() + 5000)));
     let keeper = Work::new(5 * SECOND).start({
         let (root, shown) = (root.clone(), shown.clone());
         move |run| keep(run, root.clone(), shown.clone())
@@ -155,11 +188,13 @@ async fn main() -> Result<(), Failure> {
 
     let view = ask(&socket).await?;
     match &view {
-        View::Off { reason } => println!("off: {reason}"),
+        View::Off { code } => println!("off: {}", explain(code.read())),
         View::Loading { .. } => println!("loading"),
         View::Ready { value } => println!("ready: {}", value.join(", ")),
-        View::Stale { value, reason } => println!("{} (old: {reason})", value.join(", ")),
-        View::Failed { reason } => println!("failed: {reason}"),
+        View::Stale { value, failure } => {
+            println!("{} (old: {})", value.join(", "), words(failure));
+        }
+        View::Failed { failure } => println!("failed: {}", words(failure)),
     }
 
     server.stop(SECOND).await;

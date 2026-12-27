@@ -7,7 +7,7 @@ import type { IpcMain, IpcMainInvokeEvent, Net, PowerMonitor, WebContents, WebFr
 
 import { call, checkTime, sleep } from "../call.ts";
 import { Failure } from "../failure.ts";
-import { type Need, need } from "../need.ts";
+import { type Need, need, NO_NETWORK } from "../need.ts";
 import type { Run } from "../work.ts";
 import { CALL, type Calls, CANCEL, type Input, type Output, pack, type Reply } from "./message.ts";
 
@@ -118,8 +118,12 @@ function checked<I>(handler: Handler<I, unknown>, input: unknown): I {
   try {
     return handler.parse(input);
   } catch (error) {
-    const { reason } = Failure.from(error);
-    throw new Failure("refused", `the input has another shape: ${reason}`, { cause: error });
+    const { reason, code, with: values } = Failure.from(error);
+    throw new Failure("refused", `the input has another shape: ${reason}`, {
+      code,
+      with: values,
+      cause: error,
+    });
   }
 }
 
@@ -208,7 +212,7 @@ export function awake(power: PowerMonitor): Need {
   power.on("suspend", turn(true));
   power.on("resume", turn(false));
   return need(
-    "the computer sleeps",
+    new Failure("unavailable", "the computer sleeps"),
     () => !asleep,
     (listener) => {
       listeners.add(listener);
@@ -220,7 +224,7 @@ export function awake(power: PowerMonitor): Need {
 /** A network. Nobody tells the main process when one goes or comes back, so this looks for it while work needs it: every ten seconds, and every two while there is none. */
 export function network(net: Net): Need {
   return need(
-    "no network",
+    NO_NETWORK,
     () => net.isOnline(),
     (listener) => {
       let online = net.isOnline();

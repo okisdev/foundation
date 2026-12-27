@@ -8,9 +8,9 @@
 
 use std::{collections::BTreeMap, fmt::Debug, path::Path, time::Duration};
 
-use foundation::{Failure, Kind};
+use foundation::{About, Code, Failure, Kind};
 use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
 pub fn file(boundary: &str) -> BTreeMap<String, Value> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -94,8 +94,13 @@ impl Report {
                 actual.reason
             ));
         }
-        if let (Some(actual), Some(Expected { denied: true, .. })) = (actual, expected) {
-            self.equal(name, "denied", actual.is_denied(), true);
+        if let (Some(actual), Some(expected)) = (actual, expected) {
+            self.equal(name, "what it is about", actual.about, expected.about);
+            let code = expected
+                .code
+                .as_deref()
+                .map(|code| code_of(code, &expected.with));
+            self.equal(name, "the code", actual.code.clone(), code);
         }
         if let (
             Some(actual),
@@ -106,6 +111,15 @@ impl Report {
         {
             self.equal(name, "the peer", &actual.peer, peer);
         }
+    }
+
+    /// Compares the JSON of something that can hold a failure.
+    pub fn state(&mut self, name: &str, what: &str, mut actual: Value, mut expected: Value) {
+        let taken = |state: &mut Value| state.as_object_mut()?.remove("failure");
+        let failure = taken(&mut actual).map(|it| serde_json::from_value::<Failure>(it).unwrap());
+        let wanted = taken(&mut expected).map(|it| serde_json::from_value::<Expected>(it).unwrap());
+        self.failure(name, failure.as_ref(), wanted.as_ref());
+        self.equal(name, what, actual, expected);
     }
 
     pub fn finish(self) {
@@ -119,6 +133,34 @@ pub struct Expected {
     pub kind: Kind,
     pub reason: Option<String>,
     pub peer: Option<String>,
+    pub about: Option<About>,
+    pub code: Option<String>,
     #[serde(default)]
-    pub denied: bool,
+    pub with: Map<String, Value>,
+}
+
+fn code_of(name: &str, with: &Map<String, Value>) -> Code {
+    serde_json::from_value(json!({ "code": name, "with": with })).unwrap()
+}
+
+/// A failure that a case makes happen.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Happened {
+    pub kind: Kind,
+    #[serde(default)]
+    pub reason: String,
+    pub about: Option<About>,
+    pub code: Option<String>,
+    #[serde(default)]
+    pub with: Map<String, Value>,
+}
+
+impl From<Happened> for Failure {
+    fn from(happened: Happened) -> Self {
+        let mut failure = Self::new(happened.kind, happened.reason);
+        failure.about = happened.about;
+        failure.code = happened.code.map(|code| code_of(&code, &happened.with));
+        failure
+    }
 }

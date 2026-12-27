@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "async")]
 use tokio::{sync::watch, time::timeout};
 
-use crate::Failure;
+use crate::{Code, Codes, Failure, Kind};
 
 /// What a person sees of something that takes time or can fail. Match on it without a `_` arm.
 ///
@@ -19,7 +19,8 @@ pub enum View<T> {
     /// It is turned off or not supported here.
     Off {
         /// Why, and how to turn it on.
-        reason: String,
+        #[serde(flatten)]
+        code: Code,
     },
     /// It is on its way.
     Loading {
@@ -36,21 +37,19 @@ pub enum View<T> {
         /// The last value.
         value: T,
         /// Why it is not newer.
-        reason: String,
+        failure: Failure,
     },
     /// There is nothing to show.
     Failed {
         /// What went wrong.
-        reason: String,
+        failure: Failure,
     },
 }
 
 impl<T> View<T> {
-    /// Turned off, for this reason.
-    pub fn off(reason: impl Into<String>) -> Self {
-        Self::Off {
-            reason: reason.into(),
-        }
+    /// Turned off, which one of the [`codes!`](crate::codes) of the app explains.
+    pub fn off(code: impl Codes) -> Self {
+        Self::Off { code: code.code() }
     }
 
     /// Turned on, with this long to load.
@@ -72,19 +71,14 @@ impl<T> View<T> {
     /// The answer arrives. A failure keeps the last value, unless it says that this person may not see it, see [`Failure::denied`].
     pub fn settle(self, answer: Result<T, Failure>) -> Self {
         match (self, answer) {
-            (Self::Off { reason }, _) => Self::Off { reason },
+            (Self::Off { code }, _) => Self::Off { code },
             (_, Ok(value)) => Self::Ready { value },
             (Self::Ready { value } | Self::Stale { value, .. }, Err(failure))
                 if !failure.is_denied() =>
             {
-                Self::Stale {
-                    value,
-                    reason: failure.to_string(),
-                }
+                Self::Stale { value, failure }
             }
-            (_, Err(failure)) => Self::Failed {
-                reason: failure.to_string(),
-            },
+            (_, Err(failure)) => Self::Failed { failure },
         }
     }
 
@@ -92,7 +86,7 @@ impl<T> View<T> {
     pub fn at(self, now: u64) -> Self {
         match self {
             Self::Loading { until } if now >= until => Self::Failed {
-                reason: "no answer in time".to_owned(),
+                failure: Failure::new(Kind::Timeout, "no answer in time"),
             },
             view => view,
         }

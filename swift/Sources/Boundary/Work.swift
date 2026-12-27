@@ -42,8 +42,8 @@ private struct Plan: Sendable {
     let needs: [Need]
     let body: @Sendable (Worker.Run) async throws -> Void
 
-    /// The reason of the first thing that is missing.
-    var missing: String? { needs.lazy.compactMap(\.reason).first }
+    /// What the first thing that is missing says about it.
+    var missing: Failure? { needs.lazy.compactMap(\.failure).first }
     /// How often anything went missing so far.
     var gaps: Int { needs.reduce(0) { $0 + $1.gaps } }
 }
@@ -55,11 +55,11 @@ public final class Worker: Sendable {
         /// It is running, after this many restarts in a row.
         case running(restarts: Int)
         /// It failed and starts again soon.
-        case waiting(restarts: Int, reason: String)
+        case waiting(restarts: Int, Failure)
         /// It failed too often and nobody is trying any more.
-        case failed(restarts: Int, reason: String)
+        case failed(restarts: Int, Failure)
         /// Something it needs is missing. It starts again when that is back.
-        case resting(reason: String)
+        case resting(Failure)
         /// It finished what it had to do.
         case done
         /// Its owner stopped it.
@@ -94,7 +94,7 @@ public final class Worker: Sendable {
         let (events, inbox) = AsyncStream.makeStream(of: Event.self)
         self.inbox = inbox
         let unsubscribes = plan.needs.map { $0.subscribe { inbox.yield(.needs) } }
-        if let reason = plan.missing { latest.set(.resting(reason: reason)) }
+        if let failure = plan.missing { latest.set(.resting(failure)) }
         let supervisor = Supervisor(plan: plan, latest: latest, inbox: inbox)
         spawn { [ended] in
             await supervisor.run(events)
@@ -128,8 +128,8 @@ public final class Worker: Sendable {
 }
 
 private enum Event: Sendable {
-    /// A run came to its end, with the reason when it failed.
-    case ended(run: Int, reason: String?)
+    /// A run came to its end, with the failure if there was one.
+    case ended(run: Int, Failure?)
     case timer(Int)
     /// Something the work needs went missing or came back.
     case needs
@@ -142,7 +142,7 @@ private enum Event: Sendable {
 /// How one run came to its end.
 private enum End {
     case done
-    case failed(String, lasted: Duration)
+    case failed(Failure, lasted: Duration)
     case stopped
     /// Something it needs went missing.
     case rests
@@ -167,9 +167,9 @@ private final class Supervisor: Sendable {
         while true {
             // Counted first, so that a gap that begins right after this is not missed.
             let gaps = plan.gaps
-            if let reason = plan.missing {
-                latest.set(.resting(reason: reason))
-                while plan.missing == reason {
+            if let failure = plan.missing {
+                latest.set(.resting(failure))
+                while plan.missing == failure {
                     if await events.isStop(events.next()) { return latest.set(.stopped) }
                 }
                 (restarts, waits) = (0, 0)
@@ -177,7 +177,7 @@ private final class Supervisor: Sendable {
             }
             latest.set(.running(restarts: restarts))
             let end = await oneRun(&events, gaps)
-            guard case .failed(let reason, let lasted) = end else {
+            guard case .failed(let failure, let lasted) = end else {
                 switch end {
                 case .done: return latest.set(.done)
                 case .stopped: return latest.set(.stopped)
@@ -189,7 +189,7 @@ private final class Supervisor: Sendable {
             if lasted >= recovered { restarts = 0 }
             let gaveUp = restarts >= plan.restarts
             latest.set(
-                gaveUp ? .failed(restarts: restarts, reason: reason) : .waiting(restarts: restarts, reason: reason))
+                gaveUp ? .failed(restarts: restarts, failure) : .waiting(restarts: restarts, failure))
             if gaveUp, plan.needs.isEmpty { return }
             restarts += 1
             waits += 1
@@ -212,9 +212,9 @@ private final class Supervisor: Sendable {
         let task = spawn { [plan, inbox] in
             do {
                 try await plan.body(run)
-                inbox.yield(.ended(run: id, reason: nil))
+                inbox.yield(.ended(run: id, nil))
             } catch {
-                inbox.yield(.ended(run: id, reason: Failure(error).description))
+                inbox.yield(.ended(run: id, Failure(error)))
             }
         }
         // Nothing the run started goes on after it.
@@ -227,7 +227,7 @@ private final class Supervisor: Sendable {
 
         while true {
             switch await events.next() {
-            case .ended(id, let reason): return reason.map { .failed($0, lasted: lasted()) } ?? .done
+            case .ended(id, let failure): return failure.map { .failed($0, lasted: lasted()) } ?? .done
             case .stop:
                 task.cancel()
                 return await stopped(&events, id)
@@ -242,7 +242,8 @@ private final class Supervisor: Sendable {
                 if now >= end {
                     task.cancel()
                     if let stopped = await ended(&events, id) { return stopped }
-                    return .failed("no sign of life for \(plan.quiet.milliseconds) ms", lasted: lasted())
+                    let failure = Failure(.timeout, "no sign of life for \(plan.quiet.milliseconds) ms")
+                    return .failed(failure, lasted: lasted())
                 }
                 due = min(end, now + pause)
                 look = events.timer(after: due - now)
@@ -313,7 +314,7 @@ private struct Events {
 
 extension Worker.Status: Codable {
     private enum Keys: CodingKey {
-        case state, restarts, reason
+        case state, restarts, failure
     }
 
     private enum State: String, Codable {
@@ -323,13 +324,13 @@ extension Worker.Status: Codable {
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: Keys.self)
         func restarts() throws -> Int { try fields.decode(Int.self, forKey: .restarts) }
-        func reason() throws -> String { try fields.decode(String.self, forKey: .reason) }
+        func failure() throws -> Failure { try fields.decode(Failure.self, forKey: .failure) }
         self =
             switch try fields.decode(State.self, forKey: .state) {
             case .running: .running(restarts: try restarts())
-            case .waiting: .waiting(restarts: try restarts(), reason: try reason())
-            case .failed: .failed(restarts: try restarts(), reason: try reason())
-            case .resting: .resting(reason: try reason())
+            case .waiting: .waiting(restarts: try restarts(), try failure())
+            case .failed: .failed(restarts: try restarts(), try failure())
+            case .resting: .resting(try failure())
             case .done: .done
             case .stopped: .stopped
             }
@@ -337,18 +338,18 @@ extension Worker.Status: Codable {
 
     public func encode(to encoder: any Encoder) throws {
         var fields = encoder.container(keyedBy: Keys.self)
-        let (state, restarts, reason): (State, Int?, String?) =
+        let (state, restarts, failure): (State, Int?, Failure?) =
             switch self {
             case .running(let restarts): (.running, restarts, nil)
-            case .waiting(let restarts, let reason): (.waiting, restarts, reason)
-            case .failed(let restarts, let reason): (.failed, restarts, reason)
-            case .resting(let reason): (.resting, nil, reason)
+            case .waiting(let restarts, let failure): (.waiting, restarts, failure)
+            case .failed(let restarts, let failure): (.failed, restarts, failure)
+            case .resting(let failure): (.resting, nil, failure)
             case .done: (.done, nil, nil)
             case .stopped: (.stopped, nil, nil)
             }
         try fields.encode(state, forKey: .state)
         try fields.encodeIfPresent(restarts, forKey: .restarts)
-        try fields.encodeIfPresent(reason, forKey: .reason)
+        try fields.encodeIfPresent(failure, forKey: .failure)
     }
 }
 

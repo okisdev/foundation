@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { Failure, Latest, type View, view } from "../src/index.ts";
-import { cases, expectTook, only, onVirtualClock, outcome } from "./standard.ts";
+import { type Code, Failure, type FailureData, Latest, type View, view } from "../src/index.ts";
+import {
+  cases,
+  type ExpectedFailure,
+  expectData,
+  expectTook,
+  only,
+  onVirtualClock,
+  outcome,
+} from "./standard.ts";
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
@@ -10,49 +18,52 @@ interface Event {
   load?: number;
   on?: number;
   value?: number;
-  failure?: string;
-  denied?: string;
+  failure?: GivenFailure;
   at?: number;
-  off?: string;
+  off?: Code;
 }
 
+type GivenFailure = ExpectedFailure & { reason: string };
+type Given =
+  | Exclude<View<number>, { failure: unknown }>
+  | { state: string; value?: number; failure: GivenFailure };
+
 interface ViewCase {
-  start: View<number>;
+  start: Given;
   events: Event[];
-  expect: View<number>;
-  reasonIncludes?: string;
+  expect: Given;
+}
+
+function failureOf({ kind, reason, ...details }: GivenFailure): Failure {
+  only(details, ["about", "code", "with"]);
+  return new Failure(kind, reason, details);
 }
 
 function apply(shown: View<number>, event: Event): View<number> {
-  only(event, ["load", "on", "value", "failure", "denied", "at", "off"]);
+  only(event, ["load", "on", "value", "failure", "at", "off"]);
   if (event.load !== undefined) return view.load(shown, event.load);
   if (event.on !== undefined) return view.on(shown, event.on);
   if (event.value !== undefined) return view.settle(shown, { value: event.value });
-  if (event.failure !== undefined)
-    return view.settle(shown, { failure: new Failure("unavailable", event.failure) });
-  if (event.denied !== undefined)
-    return view.settle(shown, { failure: new Failure("refused", event.denied, { about: "denied" }) });
+  if (event.failure !== undefined) return view.settle(shown, { failure: failureOf(event.failure) });
   if (event.at !== undefined) return view.at(shown, event.at);
   return view.off(event.off!);
 }
 
-cases<ViewCase>(
-  "view",
-  "view",
-  { case: ["start", "events", "reasonIncludes"] },
-  ({ start, events, expect: expected, reasonIncludes }) => {
-    const shown = events.reduce(apply, start);
-    const reason = reasonIncludes === undefined ? {} : { reason: expect.stringContaining(reasonIncludes) };
-    expect(shown).toEqual({ ...expected, ...reason });
-  },
-);
+cases<ViewCase>("view", "view", { case: ["start", "events"] }, ({ start, events, expect: expected }) => {
+  const first = "failure" in start ? { ...start, failure: failureOf(start.failure).toJSON() } : start;
+  const shown = events.reduce(apply, first as View<number>);
+  if (!("failure" in expected)) return expect(shown).toEqual(expected);
+  const { failure, ...rest } = expected;
+  expect(shown).toEqual({ ...rest, failure: expect.anything() });
+  expectData((shown as unknown as { failure: FailureData }).failure, failure);
+});
 
 test("showing a view needs every state", () => {
   const texts = {
     off: () => "off",
     loading: () => "loading",
     ready: ({ value }: { value: number }) => `ready ${value}`,
-    stale: ({ value, reason }: { value: number; reason: string }) => `${value}, ${reason}`,
+    stale: ({ value, failure }: { value: number; failure: FailureData }) => `${value}, ${failure.reason}`,
     failed: () => "failed",
   };
   const { off: _, ...missing } = texts;
@@ -136,12 +147,14 @@ test("a view of another program is checked before it is shown", async () => {
     if (typeof data !== "number") throw new TypeError("it is not a number");
     return data;
   };
+  const failure = new Failure("refused", "a", { code: "b", with: { c: 1 }, about: "denied" }).toJSON();
   const views: View<number>[] = [
-    { state: "off", reason: "a" },
+    { state: "off", code: "a" },
+    { state: "off", code: "a", with: { b: "c" } },
     { state: "loading", until: 5000 },
     { state: "ready", value: 1 },
-    { state: "stale", value: 1, reason: "a" },
-    { state: "failed", reason: "a" },
+    { state: "stale", value: 1, failure },
+    { state: "failed", failure },
   ];
   for (const one of views) {
     expect(view.parse(JSON.parse(JSON.stringify(one)), number)).toEqual(one);

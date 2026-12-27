@@ -1,7 +1,7 @@
 import Foundation
 
 /// A failure that says who failed and why.
-public struct Failure: Error, Codable, Equatable, Sendable {
+public struct Failure: Error, Equatable, Sendable {
     /// What went wrong, as one of six kinds that every implementation of the standard shares.
     public enum Kind: String, Codable, Sendable {
         /// The deadline came first.
@@ -27,32 +27,33 @@ public struct Failure: Error, Codable, Equatable, Sendable {
     public let reason: String
     /// How often the call was tried.
     public private(set) var attempts = 0
-    /// The least time to wait before trying again, when the peer named one.
-    public let retryAfter: Duration?
-    /// The peer does not let this person see it, or do it. It stays in this program and is not part of the JSON.
-    public let isDenied: Bool
-    /// The peer was asked too often. It stays in this program and is not part of the JSON.
-    public let isBusy: Bool
+    /// What a refusal or an outage is about, when it needs another answer than the rest of its kind.
+    public private(set) var about: About?
+    /// What the app wants to tell a person. ``meaning(as:)`` reads it.
+    public private(set) var code: Code?
+    /// The least time to wait before trying again, when the peer named one. It stays in this program and is not part of the JSON.
+    public private(set) var retryAfter: Duration?
 
-    private enum CodingKeys: CodingKey {
-        case kind, peer, reason, attempts
+    /// What decides the next step beside the kind.
+    public enum About: String, Codable, Sendable {
+        /// The peer does not let this person see it, or do it.
+        case denied
+        /// The peer was asked too often.
+        case busy
     }
 
+    /// - Parameters:
+    ///   - reason: What happened, for whoever repairs the program.
+    ///   - code: What to tell a person about it.
     public init(
-        _ kind: Kind, _ reason: String, retryAfter: Duration? = nil, isDenied: Bool = false, isBusy: Bool = false
+        _ kind: Kind, _ reason: String, about: About? = nil, code: (any FailureCode)? = nil,
+        retryAfter: Duration? = nil
     ) {
         self.kind = kind
-        self.isDenied = isDenied
-        self.isBusy = isBusy
         self.reason = String(reason.prefix(Self.longestReason))
+        self.about = about
+        self.code = code.map { Code($0) }
         self.retryAfter = retryAfter
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let fields = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(try fields.decode(Kind.self, forKey: .kind), try fields.decode(String.self, forKey: .reason))
-        peer = try fields.decode(String.self, forKey: .peer)
-        attempts = try fields.decode(Int.self, forKey: .attempts)
     }
 
     /// Turns anything that was thrown into a failure. What nobody expected is `broken`.
@@ -73,9 +74,23 @@ public struct Failure: Error, Codable, Equatable, Sendable {
         return named
     }
 
-    /// The same failure, of a person who may not see or do this.
-    var denied: Failure {
-        Failure(kind, reason, retryAfter: retryAfter, isDenied: true, isBusy: isBusy).by(peer, attempts: attempts)
+    /// The same failure with another code.
+    func coded(_ code: Code?) -> Failure {
+        var coded = self
+        coded.code = code
+        return coded
+    }
+
+    /// The same failure with another reason.
+    func because(_ reason: String) -> Failure {
+        Failure(kind, reason, about: about, retryAfter: retryAfter).coded(code).by(peer, attempts: attempts)
+    }
+
+    /// What is left of it once it was stored.
+    var stored: Failure {
+        var stored = self
+        stored.retryAfter = nil
+        return stored
     }
 
     private static func kind(of error: any Error) -> Kind {
@@ -125,6 +140,33 @@ public struct Failure: Error, Codable, Equatable, Sendable {
         // A plain Swift error describes itself better than the sentence that the system makes up for it.
         let isPlain = type(of: error) as? NSError.Type == nil && !(error is any CustomNSError)
         return isPlain ? String(describing: error) : error.localizedDescription
+    }
+}
+
+extension Failure: Codable {
+    private enum Keys: CodingKey {
+        case kind, peer, reason, attempts, about
+    }
+
+    /// What a newer version says beside the first four, and this one cannot read, is left out.
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: Keys.self)
+        self.init(
+            try fields.decode(Kind.self, forKey: .kind), try fields.decode(String.self, forKey: .reason),
+            about: try? fields.decode(About.self, forKey: .about))
+        peer = try fields.decode(String.self, forKey: .peer)
+        attempts = try fields.decode(Int.self, forKey: .attempts)
+        code = try Code.beside(decoder)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: Keys.self)
+        try fields.encode(kind, forKey: .kind)
+        try fields.encode(peer, forKey: .peer)
+        try fields.encode(reason, forKey: .reason)
+        try fields.encode(attempts, forKey: .attempts)
+        try fields.encodeIfPresent(about, forKey: .about)
+        try code?.encode(beside: encoder)
     }
 }
 

@@ -23,7 +23,7 @@ use tokio::{
     time::{Instant, sleep, sleep_until, timeout},
 };
 
-use crate::{Expected, Report, cases};
+use crate::{Expected, Report, cases, support::Happened};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -59,17 +59,8 @@ struct Answers {
     #[serde(default)]
     after: u64,
     with: Option<Value>,
-    failure: Option<Refusal>,
+    failure: Option<Happened>,
     crash: Option<String>,
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Refusal {
-    kind: Kind,
-    reason: String,
-    #[serde(default)]
-    denied: bool,
 }
 
 #[derive(Deserialize)]
@@ -177,8 +168,7 @@ impl Side for Scripted {
             panic!("{reason}");
         }
         match answers.failure {
-            Some(failure) if failure.denied => Err(Failure::denied(failure.reason)),
-            Some(failure) => Err(Failure::new(failure.kind, failure.reason)),
+            Some(failure) => Err(failure.into()),
             None => Ok(answers.with.unwrap()),
         }
     }

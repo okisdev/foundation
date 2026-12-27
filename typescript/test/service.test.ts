@@ -13,6 +13,7 @@ import {
   receiveJson,
   replyOf,
   responseOf,
+  told,
   signatureOf,
   Tries,
   verify,
@@ -95,9 +96,9 @@ test("a body that is not JSON is the mistake of the one who sent it", async () =
   const asked = (body: string) =>
     receiveJson(new Request("http://service/", { method: "POST", body }), { limit: 100, within: 1000 });
   expect(await onVirtualClock(asked('{"a":1}'))).toEqual({ a: 1 });
-  expect(replyOf((await onVirtualClock(outcome(asked("{a")))).error)).toEqual({
+  expect(replyOf((await onVirtualClock(outcome(asked("{a")))).error)).toMatchObject({
     status: 400,
-    reason: "the body is not JSON",
+    failure: { reason: "the body is not JSON" },
   });
 });
 
@@ -288,39 +289,35 @@ test("notes that never come back do not hold up the one who asked", async () => 
 
 test("an error of the system tells nothing about the service", async () => {
   const { error } = await outcome(readFile("/no/such/folder/key.txt"));
-  expect(replyOf(error)).toEqual({ status: 500, reason: null });
-  expect(replyOf(Failure.from(error))).toEqual({ status: 500, reason: null });
+  expect(replyOf(error)).toMatchObject({ status: 500, failure: { kind: "broken", reason: "" } });
+  expect(replyOf(Failure.from(error))).toMatchObject({
+    status: 500,
+    failure: { kind: "broken", reason: "" },
+  });
   const denied = Object.assign(new Error("invalid key sk-1"), { status: 401 });
-  expect(replyOf(denied)).toEqual({ status: 500, reason: null });
+  expect(replyOf(denied)).toMatchObject({ status: 500, failure: { kind: "broken", reason: "" } });
 });
 
 interface StatusCase {
-  failure: {
-    kind: Kind;
-    reason: string;
-    peer?: string;
-    denied?: boolean;
-    raw?: boolean;
-    retryAfter?: number;
-  };
-  busy?: boolean;
-  expect: { status: number; reason: string | null; retryAfter?: number };
+  failure: ExpectedFailure & { reason: string; raw?: boolean; retryAfter?: number };
+  expect: { status: number; failure: ExpectedFailure; retryAfter?: number };
 }
 
 describe("what the one who asked hears", () => {
   cases<StatusCase>(
     "service",
     "status",
-    { case: ["failure", "busy"], expect: ["status", "reason", "retryAfter"] },
-    async ({ failure, busy, expect: expected }) => {
-      const { kind, reason, denied, ...details } = failure;
-      only(details, ["peer", "raw", "retryAfter"]);
-      const about = denied ? "denied" : busy ? "busy" : undefined;
-      const error = new Failure(kind, reason, { about, ...details });
-      expect(replyOf(error)).toEqual(expected);
+    { case: ["failure"], expect: ["status", "failure", "retryAfter"] },
+    async ({ failure, expect: expected }) => {
+      const { kind, reason, ...details } = failure;
+      only(details, ["peer", "about", "code", "with", "raw", "retryAfter"]);
+      const error = new Failure(kind, reason, details);
+      const heard = { peer: "", attempts: 0, ...expected.failure };
+      expect(replyOf(error)).toEqual({ ...expected, failure: heard });
+      expect(told(error)).toEqual(heard);
       const response = responseOf(error);
       expect(response.status).toBe(expected.status);
-      expect(await response.json()).toEqual({ reason: expected.reason });
+      expect(await response.json()).toEqual({ failure: heard });
       expect(response.headers.get("retry-after")).toBe(
         expected.retryAfter ? String(expected.retryAfter) : null,
       );

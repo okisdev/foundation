@@ -1,9 +1,9 @@
-import { wordsOf } from "./failure.ts";
+import { dataOf, Failure, type FailureData } from "./failure.ts";
 
 /** Something outside that work cannot do without, such as a network. */
 export interface Need {
-  /** Why it is missing, or nothing while it is there. */
-  missing(): string | undefined;
+  /** What a person hears while it is missing, or nothing while it is there. */
+  missing(): FailureData | undefined;
   /** Calls the listener whenever that may have changed, until the returned function is called. */
   subscribe(listener: () => void): () => void;
 }
@@ -12,21 +12,22 @@ export interface Need {
  * A need made of two things most platforms offer: a look at how it is, and a way to hear that it changed.
  *
  * ```ts
- * const syncing = need("sync is turned off", () => settings.value.sync, (listener) => settings.subscribe(listener));
+ * const syncing = need(new Failure("unavailable", "sync is off", told.sync_off()), () => settings.value.sync, (listener) => settings.subscribe(listener));
  * ```
  */
-export function need(reason: string, isThere: () => boolean, subscribe: Need["subscribe"]): Need {
-  return { missing: () => (isThere() ? undefined : reason), subscribe };
+export function need(failure: FailureData, isThere: () => boolean, subscribe: Need["subscribe"]): Need {
+  const missing = dataOf(failure);
+  return { missing: () => (isThere() ? undefined : missing), subscribe };
 }
 
-/** The reason of the first thing that is missing. One that cannot say whether it is there counts as missing. */
-export function missingOf(needs: readonly Need[]): string | undefined {
+/** The failure of the first thing that is missing. One that cannot say whether it is there counts as missing. */
+export function missingOf(needs: readonly Need[]): FailureData | undefined {
   for (const one of needs) {
     try {
-      const reason = one.missing();
-      if (reason !== undefined) return reason;
+      const failure = one.missing();
+      if (failure !== undefined) return dataOf(failure);
     } catch (error) {
-      return wordsOf(error);
+      return Failure.from(error).toJSON();
     }
   }
   return undefined;
@@ -47,4 +48,11 @@ export function watch(needs: readonly Need[], test: () => boolean, then: () => v
   }
   look();
   return leave;
+}
+
+/** Codes of the standard, for what every platform can miss. */
+export const NO_NETWORK: Failure = new Failure("unavailable", "no network", { code: "no_network" });
+
+export function inBackground(reason: string): Failure {
+  return new Failure("unavailable", reason, { code: "in_background" });
 }

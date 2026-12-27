@@ -1,6 +1,7 @@
 import { type CallOptions, call, checkCount, chunksOf, join, read } from "./call.ts";
-import { aboutOf, Failure, kindOf, unreachable } from "./failure.ts";
+import { aboutOf, Failure, kindOf, parseFailure, unreachable } from "./failure.ts";
 import { checkQuiet, lines, type LinesOptions } from "./lines.ts";
+import { isPlain } from "./plain.ts";
 
 /** Enough for every character a reason can hold. */
 const LONGEST_REFUSAL = 8 * 1024;
@@ -172,11 +173,24 @@ async function reach<T>(step: () => Promise<T>): Promise<T> {
 
 async function refusal(response: Response, time: number, ends: AbortSignal): Promise<Failure> {
   const { status, statusText, headers, body } = response;
-  const words = body ? new TextDecoder().decode(await firstWords(body, time, ends)).trim() : "";
+  const text = body ? new TextDecoder().decode(await firstWords(body, time, ends)).trim() : "";
+  const told = failureIn(text);
+  const words = told ? told.reason : text;
   const reason = [`${status} ${statusText}`.trim(), words].filter(Boolean).join(": ");
   const retryAfter = waitOf(headers.get("retry-after"));
   const details = retryAfter === undefined ? {} : { retryAfter };
-  return new Failure(kindOf(status), reason, { about: aboutOf(status), ...details });
+  const code = { code: told?.code, with: told?.with };
+  return new Failure(kindOf(status), reason, { about: aboutOf(status), ...code, ...details });
+}
+
+/** The failure that a service of this package told, see `responseOf`. */
+function failureIn(text: string): Failure | undefined {
+  try {
+    const answer: unknown = JSON.parse(text);
+    return isPlain(answer) && "failure" in answer ? parseFailure(answer.failure) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Reads what a refusal says, and settles for what has arrived when it is long, slow, or cut off. */

@@ -22,7 +22,11 @@ struct Folders: World {
     }
 
     func apply(_ name: String, _: Bool) throws {
-        try FileManager.default.createDirectory(at: home.appending(path: name), withIntermediateDirectories: false)
+        do {
+            try FileManager.default.createDirectory(at: home.appending(path: name), withIntermediateDirectories: false)
+        } catch CocoaError.fileWriteFileExists {
+            throw Failure(.refused, "\(name) is no folder", code: Problem.folderBlocked(name: name))
+        }
     }
 
     func remove(_ name: String) throws {
@@ -30,13 +34,37 @@ struct Folders: World {
     }
 }
 
+/// What the app tells a person about more than the kind of a failure.
+enum Problem: FailureCode {
+    case folderBlocked(name: String)
+
+    enum CodingKeys: String, CodingKey {
+        case folderBlocked = "folder_blocked"
+    }
+}
+
+/// An app with a screen takes these from its string catalog.
+func words(_ failure: Failure) -> String {
+    switch failure.meaning(as: Problem.self) {
+    case .code(.folderBlocked(let name)): "something else is called \(name)"
+    case .denied: "you may not see the folders"
+    case .busy: "too many tries, wait a moment"
+    case .timeout: "it takes too long"
+    case .unavailable: "the disk cannot be reached"
+    case .refused: "the disk does not allow it"
+    case .tooLarge: "it is too large"
+    case .broken: "something is wrong with this app"
+    case .cancelled: "it was cancelled"
+    }
+}
+
 func words(_ shown: Shown<[String]>) -> String {
     switch shown {
-    case .off(let reason): "off: \(reason)"
+    case .off(let code): "off: \(code.name)"
     case .loading: "loading"
     case .ready(let names): "ready: \(names.joined(separator: ", "))"
-    case .stale(let names, let reason): "\(names.joined(separator: ", ")) (old: \(reason))"
-    case .failed(let reason): "failed: \(reason)"
+    case .stale(let names, let failure): "\(names.joined(separator: ", ")) (old: \(words(failure)))"
+    case .failed(let failure): "failed: \(words(failure))"
     }
 }
 

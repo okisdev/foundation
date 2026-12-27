@@ -293,7 +293,7 @@ describe("the page of a window", () => {
     await vi.advanceTimersByTimeAsync(1000);
     page.crash("oom");
     await vi.advanceTimersByTimeAsync(10);
-    expect(worker.status).toMatchObject({ state: "waiting", reason: "the page ended: oom" });
+    expect(worker.status).toMatchObject({ state: "waiting", failure: { reason: "the page ended: oom" } });
     await vi.advanceTimersByTimeAsync(1000);
     expect([page.forced, page.loads, worker.status]).toEqual([0, 2, { state: "running", restarts: 1 }]);
     void worker.stop(0);
@@ -460,7 +460,10 @@ describe("work of the app", () => {
     });
     power.emit("suspend");
     await vi.advanceTimersByTimeAsync(500);
-    expect(worker.status).toEqual({ state: "resting", reason: "the computer sleeps" });
+    expect(worker.status).toMatchObject({
+      state: "resting",
+      failure: { reason: "the computer sleeps" },
+    });
     power.emit("resume");
     await vi.advanceTimersByTimeAsync(500);
     expect([runs, worker.status]).toEqual([2, { state: "running", restarts: 0 }]);
@@ -478,7 +481,7 @@ describe("work of the app", () => {
     await vi.advanceTimersByTimeAsync(5000);
     online = false;
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(worker.status).toEqual({ state: "resting", reason: "no network" });
+    expect(worker.status).toMatchObject({ state: "resting", failure: { code: "no_network" } });
     online = true;
     await vi.advanceTimersByTimeAsync(2100);
     expect([runs, worker.status]).toEqual([2, { state: "running", restarts: 0 }]);

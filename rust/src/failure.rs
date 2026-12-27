@@ -1,6 +1,9 @@
 use std::{fmt, io, time::Duration};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::code::{Code, Codes};
 
 pub(crate) const LONGEST_REASON: usize = 2000;
 
@@ -22,30 +25,92 @@ pub enum Kind {
     Cancelled,
 }
 
-/// A failure that says who failed and why.
+/// What a failure is about, when it needs another answer than the rest of its kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum About {
+    /// This person may not see it, or do it.
+    Denied,
+    /// The caller asked too often.
+    Busy,
+}
+
+/// A failure that says who failed and why. What to tell a person about it comes from [`meaning`](Self::meaning).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Arrived")]
 pub struct Failure {
     /// What went wrong.
     pub kind: Kind,
-    /// The other side, in words a person knows. A [`Call`](crate::Call) fills it in.
+    /// The other side. A [`Call`](crate::Call) fills it in.
     pub peer: String,
-    /// The peer's own words, cut at 2,000 characters.
+    /// The peer's own words, cut at 2,000 characters. They are for the one who repairs the program.
     pub reason: String,
     /// How often the call was tried.
     pub attempts: u32,
+    /// What decides the next step, beside the kind.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub about: Option<About>,
+    /// What the app wants to tell a person about it.
+    #[serde(flatten)]
+    pub code: Option<Code>,
     #[serde(skip)]
     pub(crate) retry_after: Option<Duration>,
+    /// Nobody chose its words for others to read.
     #[serde(skip)]
-    mark: Option<Mark>,
+    raw: bool,
 }
 
-/// What a kind does not tell. It stays in this process, because the JSON of a failure has no room for it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Mark {
+/// A failure as another program wrote it, which can have a newer version.
+#[derive(Deserialize)]
+struct Arrived {
+    kind: Kind,
+    peer: String,
+    reason: String,
+    attempts: u32,
+    about: Option<Value>,
+    code: Option<Value>,
+    with: Option<Value>,
+}
+
+impl From<Arrived> for Failure {
+    fn from(arrived: Arrived) -> Self {
+        let code = match arrived.code {
+            Some(Value::String(name)) => Some(Code::arrived(name, arrived.with)),
+            _ => None,
+        };
+        Self {
+            peer: arrived.peer,
+            attempts: arrived.attempts,
+            about: arrived
+                .about
+                .and_then(|about| About::deserialize(about).ok()),
+            code,
+            ..Self::new(arrived.kind, arrived.reason)
+        }
+    }
+}
+
+/// What to tell a person about a failure. Match on it without a `_` arm.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Meaning<C> {
+    /// One of the codes of the app.
+    Code(C),
+    /// This person may not see it, or do it.
     Denied,
+    /// They asked too often.
     Busy,
-    /// Nobody chose its words for others to read.
-    Raw,
+    /// See [`Kind::Timeout`].
+    Timeout,
+    /// See [`Kind::Unavailable`].
+    Unavailable,
+    /// See [`Kind::Refused`].
+    Refused,
+    /// See [`Kind::TooLarge`].
+    TooLarge,
+    /// See [`Kind::Broken`].
+    Broken,
+    /// See [`Kind::Cancelled`].
+    Cancelled,
 }
 
 impl Failure {
@@ -56,8 +121,10 @@ impl Failure {
             peer: String::new(),
             reason: String::new(),
             attempts: 0,
+            about: None,
+            code: None,
             retry_after: None,
-            mark: None,
+            raw: false,
         }
         .because(reason)
     }
@@ -84,40 +151,87 @@ impl Failure {
     /// The peer said no because of who asked. A [`View`](crate::View) does not go on showing its value after that.
     pub fn denied(reason: impl Into<String>) -> Self {
         Self {
-            mark: Some(Mark::Denied),
+            about: Some(About::Denied),
             ..Self::refused(reason)
         }
     }
 
-    /// Whether it was refused because of who asked. A failure that came from another process does not know.
+    /// Whether it was refused because of who asked.
     pub fn is_denied(&self) -> bool {
-        self.mark == Some(Mark::Denied)
+        self.about == Some(About::Denied)
     }
 
     /// The caller asked too often, and may come back after this long.
     pub fn busy(reason: impl Into<String>, wait: Duration) -> Self {
         Self {
-            mark: Some(Mark::Busy),
+            about: Some(About::Busy),
             ..Self::unavailable(reason).retry_after(wait)
         }
     }
 
-    /// Whether the caller asked too often. A failure that came from another process does not know.
+    /// Whether the caller asked too often.
     pub fn is_busy(&self) -> bool {
-        self.mark == Some(Mark::Busy)
+        self.about == Some(About::Busy)
     }
 
-    /// Marks it as one that says so about the person, for one that came from another process.
-    #[cfg(feature = "async")]
-    pub(crate) fn marked_denied(mut self) -> Self {
-        self.mark = Some(Mark::Denied);
+    /// Says what to tell a person about it, with one of the [`codes!`](crate::codes) of the app.
+    pub fn coded(mut self, code: impl Codes) -> Self {
+        self.code = Some(code.code());
         self
+    }
+
+    /// What to tell a person: the code when the app knows it, then what it is about, then the kind.
+    pub fn meaning<C: Codes>(&self) -> Meaning<C> {
+        if let Some(code) = self.code.as_ref().and_then(C::read) {
+            return Meaning::Code(code);
+        }
+        match (self.about, self.kind) {
+            (Some(About::Denied), _) => Meaning::Denied,
+            (Some(About::Busy), _) => Meaning::Busy,
+            (None, Kind::Timeout) => Meaning::Timeout,
+            (None, Kind::Unavailable) => Meaning::Unavailable,
+            (None, Kind::Refused) => Meaning::Refused,
+            (None, Kind::TooLarge) => Meaning::TooLarge,
+            (None, Kind::Broken) => Meaning::Broken,
+            (None, Kind::Cancelled) => Meaning::Cancelled,
+        }
+    }
+
+    /// What is left of it for somebody outside of this service. Use it before a [`View`](crate::View) that leaves the service takes the failure.
+    ///
+    /// A failure that names a peer is the failure of that peer, and an error of the system was not written for others. Of both only the kind is told.
+    pub fn told(&self) -> Self {
+        let is_ours = self.peer.is_empty() && !self.raw;
+        let kind = match self.kind {
+            Kind::Unavailable | Kind::Cancelled => self.kind,
+            Kind::Timeout if !self.raw => self.kind,
+            _ if is_ours => self.kind,
+            _ => Kind::Broken,
+        };
+        let is_whole = match kind {
+            Kind::Unavailable => self.is_busy(),
+            Kind::Broken | Kind::Cancelled => false,
+            Kind::Timeout | Kind::Refused | Kind::TooLarge => true,
+        };
+        let code = self.code.clone();
+        match (is_ours, is_whole) {
+            (true, true) => Self {
+                about: self.about,
+                code,
+                ..Self::new(kind, self.reason.clone())
+            },
+            (true, false) => Self {
+                code,
+                ..Self::new(kind, "")
+            },
+            _ => Self::new(kind, ""),
+        }
     }
 
     /// Whether it is an error of the system, whose words may tell too much.
     #[cfg(feature = "async")]
     pub(crate) fn is_raw(&self) -> bool {
-        self.mark == Some(Mark::Raw)
+        self.raw
     }
 
     /// The peer's answer makes no sense.
@@ -141,7 +255,7 @@ impl Failure {
     pub(crate) fn stored(self) -> Self {
         Self {
             retry_after: None,
-            mark: None,
+            raw: false,
             ..self
         }
     }
@@ -179,7 +293,7 @@ impl From<io::Error> for Failure {
             _ => Kind::Unavailable,
         };
         Self {
-            mark: Some(Mark::Raw),
+            raw: true,
             ..Self::new(kind, error.to_string())
         }
     }

@@ -34,7 +34,7 @@ async function drive(): Promise<void> {
   await import("../../examples/window/main.ts");
   const [window] = BrowserWindow.getAllWindows();
   const page = window!.webContents;
-  await until("the page says why it is empty", says(page, "no folder was added yet"));
+  await until("the page says why it is empty", says(page, "No folder was added yet"));
 
   await add(page, "music");
   await until("a folder that is added is shown", says(page, "music | Saved music"));
@@ -53,7 +53,7 @@ async function drive(): Promise<void> {
   const stranger = new BrowserWindow({ show: false, webPreferences: { preload } });
   await stranger.loadFile(join(import.meta.dirname, "page.html"));
   await add(stranger.webContents, "strange");
-  await until("another page may not call", says(stranger.webContents, "this page may not call the app"));
+  await until("another page may not call", says(stranger.webContents, "That is not possible"));
   stranger.destroy();
 
   const hanging = new BrowserWindow({ show: false });

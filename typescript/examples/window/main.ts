@@ -12,7 +12,7 @@ import { awake, pageOf, serve } from "@okisdev/foundation/electron/main";
 import { fileSlot } from "@okisdev/foundation/node";
 import { app, BrowserWindow, ipcMain, powerMonitor } from "electron";
 
-import type { AppCalls } from "./calls.ts";
+import { type AppCalls, told } from "./calls.ts";
 
 interface Wanted {
   folders: string[];
@@ -21,7 +21,8 @@ interface Wanted {
 /** A name comes from a page or a file, so it is checked before it becomes a path. */
 function nameOf(input: unknown): string {
   if (typeof input === "string" && /^[\w -]{1,40}$/.test(input)) return input;
-  throw new TypeError(`${JSON.stringify(input)} cannot be the name of a folder`);
+  const name = String(input).slice(0, 40);
+  throw new Failure("refused", "it cannot be the name of a folder", told.bad_name({ name }));
 }
 
 const FORMAT = {
@@ -50,7 +51,7 @@ const folders: World<true> = {
 };
 
 const wanted = new Latest(store.value);
-const shown = new Latest<View<string[]>>(view.off("no folder was added yet"));
+const shown = new Latest<View<string[]>>(view.off(told.no_folders()));
 
 /** Makes the stored wish true, when it changes and every five seconds, and says what came of it. */
 const keeper = work({ quiet: 15_000, needs: [awake(powerMonitor)] }, async ({ signal, alive }) => {

@@ -33,7 +33,7 @@ const packageIn = (path) => {
 const versions = {
   "rust/Cargo.toml": text("rust/Cargo.toml").match(/^version = "(.+)"$/m)?.[1],
   "typescript/package.json": JSON.parse(text("typescript/package.json")).version,
-  "CHANGELOG.md": text("CHANGELOG.md").match(/^## (\S+)$/m)?.[1],
+  "CHANGELOG.md": text("CHANGELOG.md").match(process.env.TAG ? /^## (\S+)$/m : /^## (?!Unreleased$)(\S+)$/m)?.[1],
   "README.md": text("README.md").match(/tag = "v([^"]+)"/)?.[1],
   "README.md, swift": text("README.md").match(/exact: "([^"]+)"/)?.[1],
   "README.md, swiftlint": text("README.md").match(/foundation\/v([^/]+)\/swift\/swiftlint\.yml/)?.[1],

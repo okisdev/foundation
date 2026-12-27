@@ -118,7 +118,7 @@ func link(_ one: Case<LinkCase>) async throws {
                         if let failure = answers["failure"], case .string(let reason)? = failure["reason"],
                             let kind = try failure["kind"]?.decode(Failure.Kind.self)
                         {
-                            throw Failure(kind, reason, isDenied: failure["denied"] == true)
+                            throw Failure(kind, reason, about: try failure["about"]?.decode())
                         }
                         if case .string(let words)? = answers["crash"] { throw Crash(errorDescription: words) }
                         return try #require(answers["with"])
@@ -504,10 +504,10 @@ private final class HeldWire: Wire {
     #expect(moved?.reason.contains("elsewhere.localhost") == true)
     #expect(other.requests.value == 0)
     let busy = try await failure("/busy")
-    #expect(busy?.kind == .unavailable && busy?.isBusy == true && busy?.retryAfter == .seconds(70))
+    #expect(busy?.kind == .unavailable && busy?.about == .busy && busy?.retryAfter == .seconds(70))
     #expect(try await failure("/away")?.kind == .unavailable)
     let denied = try await failure("/denied")
-    #expect(denied?.kind == .refused && denied?.isDenied == true)
+    #expect(denied?.kind == .refused && denied?.about == .denied)
     let none = try await failure("/none")
     #expect(none?.kind == .refused)
     #expect(none?.reason.contains("404") == true)

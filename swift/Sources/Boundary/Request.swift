@@ -309,12 +309,15 @@ extension Failure {
     init(of response: HTTPURLResponse, _ words: String) {
         let status = response.statusCode
         let name = HTTPURLResponse.localizedString(forStatusCode: status)
-        let reason = ["\(status) \(name)", words].filter { !$0.isEmpty }.joined(separator: ": ")
+        // A service that uses this package says it in a way that a program can read.
+        let told = try? JSON(reading: Data(words.utf8))["failure"]?.decode(Failure.self)
+        let reason = ["\(status) \(name)", told?.reason ?? words].filter { !$0.isEmpty }.joined(separator: ": ")
         let isPassing = status >= 500 || [408, 425, 429].contains(status)
         let wait = response.value(forHTTPHeaderField: "Retry-After").flatMap(Self.wait)
+        let about: About? = status == 401 || status == 403 ? .denied : status == 429 ? .busy : nil
         self.init(
-            isPassing ? .unavailable : .refused, reason, retryAfter: wait, isDenied: status == 401 || status == 403,
-            isBusy: status == 429)
+            isPassing ? .unavailable : .refused, reason, about: about, retryAfter: wait)
+        self = coded(told?.code)
     }
 
     /// An answer that names another place.

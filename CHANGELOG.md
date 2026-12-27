@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- a failure can have a `code` with values, for what the app wants to tell a person: `codes!` in rust, `codes` in typescript, an enum that is a `FailureCode` in swift. `meaning` finds what to say, first by the code, then by what the failure is about, then by its kind, and code that misses one does not compile. so every program shows a failure in the language of the person in front of it
+- `request` reads the code out of the answer of a service that uses this package, and a view that leaves a service can be cut down like an answer: `Failure::told` in rust, `told` in typescript
+- a 429 says by itself that the caller asked too often
+- a link that could not catch up keeps everything about the failure that ended it
+- breaking: `about`, that a person was denied or the caller asked too often, is a part of the json of a failure. over a link it is no longer a field beside it, so update both ends together
+- breaking: a view that is `stale` or `failed`, and work that is `waiting`, `failed` or `resting`, hold a whole failure in place of a `reason`. a view that is `off` has a code
+- breaking: something that work needs is missing with a failure in place of a text
+- breaking: a service answers with `{ "failure": … }` in place of `{ "reason": … }`
+- breaking: swift: `about` takes the place of `isDenied` and `isBusy`
+
 ## 0.0.4
 
 - a seventh boundary, link: a connection that stays open, with a server, a helper program or another device. both sides agree on a version first, every question gets one answer, a silent link ends, and whoever opens one catches up before it hears any news. the messages are the same in every language, so one end can be rust and the other swift

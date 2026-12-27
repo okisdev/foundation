@@ -1,3 +1,5 @@
+import { isPlain } from "./plain.ts";
+
 /** What went wrong, as one of six kinds that every implementation of the standard shares. Only `unavailable` can pass by itself. */
 export type Kind = "timeout" | "unavailable" | "refused" | "too_large" | "broken" | "cancelled";
 
@@ -28,6 +30,32 @@ const ENDED = new Map<string, Kind>([
 ]);
 const FINAL = new Set(["EACCES", "EINVAL", "EISDIR", "ENOENT", "ENOTDIR", "EPERM", "EROFS"]);
 
+/** What belongs into a sentence for a person. */
+export type Values = Readonly<Record<string, string | number>>;
+
+/** What an app tells a person, without the words. It comes from {@link codes}. */
+export interface Code {
+  readonly code: string;
+  readonly with?: Values | undefined;
+}
+
+/** A failure as data. Its JSON is the same in every implementation of the standard. */
+export interface FailureData {
+  readonly kind: Kind;
+  /** The other side. */
+  readonly peer: string;
+  /** What the one who repairs the program needs to know. A person reads what {@link meaning} finds. */
+  readonly reason: string;
+  /** How often the call was tried. */
+  readonly attempts: number;
+  /** That a person was `denied`, or that the caller was too `busy` asking. */
+  readonly about?: About | undefined;
+  readonly code?: string | undefined;
+  readonly with?: Values | undefined;
+}
+
+export type About = "denied" | "busy";
+
 export interface FailureDetails {
   /** The other side, in words a person knows. A call fills it in. */
   peer?: string;
@@ -35,15 +63,18 @@ export interface FailureDetails {
   attempts?: number;
   /** The least time to wait before trying again, in milliseconds, when the peer named one. */
   retryAfter?: number;
-  /** What a refusal or an outage is about: a person was `denied`, or the caller was too `busy` asking. It decides what happens next, and is not part of the JSON. */
-  about?: "denied" | "busy" | undefined;
+  /** What a refusal or an outage is about: a person was `denied`, or the caller was too `busy` asking. */
+  about?: About | undefined;
+  /** What to tell a person, with the values `with` it. {@link codes} makes both. */
+  code?: string | undefined;
+  with?: Values | undefined;
   /** Says that its reason was written by the system or another package, and not for the one who asked a service. {@link Failure.from} says so. */
   raw?: boolean;
   cause?: unknown;
 }
 
 /** A failure that says who failed and why. */
-export class Failure extends Error {
+export class Failure extends Error implements FailureData {
   override readonly name = "Failure";
   readonly kind: Kind;
   readonly peer: string;
@@ -51,11 +82,13 @@ export class Failure extends Error {
   readonly reason: string;
   readonly attempts: number;
   readonly retryAfter: number | undefined;
-  readonly about: "denied" | "busy" | undefined;
+  readonly about: About | undefined;
+  readonly code: string | undefined;
+  readonly with: Values | undefined;
   readonly raw: boolean;
 
   constructor(kind: Kind, reason: string, details: FailureDetails = {}) {
-    const { peer = "", attempts = 0, retryAfter, about, raw = false, cause } = details;
+    const { peer = "", attempts = 0, retryAfter, about, code, raw = false, cause } = details;
     const cut =
       reason.length > LONGEST_REASON ? Array.from(reason).slice(0, LONGEST_REASON).join("") : reason;
     super(peer ? `${peer}: ${cut}` : cut, cause === undefined ? undefined : { cause });
@@ -65,6 +98,8 @@ export class Failure extends Error {
     this.attempts = attempts;
     this.retryAfter = retryAfter !== undefined && retryAfter >= 0 ? retryAfter : undefined;
     this.about = about;
+    this.code = code;
+    this.with = code === undefined || !Object.keys(details.with ?? {}).length ? undefined : details.with;
     this.raw = raw;
   }
 
@@ -82,19 +117,42 @@ export class Failure extends Error {
 
   /** Names the peer, unless a call further in already did. */
   by(peer: string, attempts: number): Failure {
-    if (this.peer) return this;
-    const { retryAfter, about, raw } = this;
-    const details = { peer, attempts, about, raw, cause: this.cause ?? this };
-    return new Failure(
-      this.kind,
-      this.reason,
-      retryAfter === undefined ? details : { ...details, retryAfter },
-    );
+    return this.peer ? this : this.#but(this.reason, { peer, attempts });
   }
 
-  toJSON(): { kind: Kind; peer: string; reason: string; attempts: number } {
-    return { kind: this.kind, peer: this.peer, reason: this.reason, attempts: this.attempts };
+  /** The same failure, with more to say to the one who repairs the program. */
+  because(reason: string): Failure {
+    return this.#but(reason, {});
   }
+
+  #but(reason: string, change: FailureDetails): Failure {
+    const { peer, attempts, retryAfter, about, code, with: values, raw } = this;
+    const cause = this.cause ?? this;
+    const same = { peer, attempts, about, code, with: values, raw, cause };
+    return new Failure(this.kind, reason, {
+      ...same,
+      ...(retryAfter !== undefined && { retryAfter }),
+      ...change,
+    });
+  }
+
+  toJSON(): FailureData {
+    return dataOf(this);
+  }
+}
+
+/** What crosses to other programs, and is shown. */
+export function dataOf(failure: FailureData): FailureData {
+  const { kind, peer, reason, attempts, about, code, with: values } = failure;
+  return {
+    kind,
+    peer,
+    reason,
+    attempts,
+    ...(about && { about }),
+    ...(code !== undefined && { code }),
+    ...(values && { with: values }),
+  };
 }
 
 /** Whether a refusal over HTTP can pass by itself. */
@@ -102,9 +160,9 @@ export function kindOf(status: number): "unavailable" | "refused" {
   return status >= 500 || status === 408 || status === 425 || status === 429 ? "unavailable" : "refused";
 }
 
-/** The person has to sign in, or may not see this. */
-export function aboutOf(status: number | undefined): "denied" | undefined {
-  return status === 401 || status === 403 ? "denied" : undefined;
+/** The person has to sign in or may not see this, or somebody asked too often. */
+export function aboutOf(status: number | undefined): About | undefined {
+  return status === 401 || status === 403 ? "denied" : status === 429 ? "busy" : undefined;
 }
 
 /** Clients of HTTP services throw errors of their own that hold the status of the answer. */
@@ -147,11 +205,27 @@ export function severed(error: unknown): Failure {
 const KINDS: readonly Kind[] = ["timeout", "unavailable", "refused", "too_large", "broken", "cancelled"];
 
 /** Reads the JSON of a failure that another program sent, or nothing when it is none. */
-export function parseFailure(data: unknown, isDenied = false): Failure | undefined {
+export function parseFailure(data: unknown): Failure | undefined {
   if (typeof data !== "object" || data === null) return undefined;
-  const { kind, peer, reason, attempts }: Record<string, unknown> = { ...data };
+  const { kind, peer, reason, attempts, about, code, with: values }: Record<string, unknown> = { ...data };
   if (typeof peer !== "string" || typeof reason !== "string" || typeof attempts !== "number")
     return undefined;
   const known = KINDS.find((one) => one === kind);
-  return known && new Failure(known, reason, { peer, attempts, about: isDenied ? "denied" : undefined });
+  return (
+    known &&
+    new Failure(known, reason, {
+      peer,
+      attempts,
+      about: about === "denied" || about === "busy" ? about : undefined,
+      ...parseCode(code, values),
+    })
+  );
+}
+
+/** What a newer program says beside texts and numbers is left out. */
+export function parseCode(code: unknown, values: unknown): Code | undefined {
+  if (typeof code !== "string") return undefined;
+  const entries = isPlain(values) && !Array.isArray(values) ? Object.entries(values) : [];
+  const known = entries.filter(([, value]) => typeof value === "string" || typeof value === "number");
+  return { code, ...(known.length > 0 && { with: Object.fromEntries(known) }) };
 }

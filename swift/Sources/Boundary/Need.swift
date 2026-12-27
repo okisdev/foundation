@@ -5,12 +5,12 @@ import Synchronization
 /// ```swift
 /// let sync = Need()
 /// let worker = work(quiet: .seconds(60), needs: [sync, .network()]) { run in … }
-/// sync.isMissing("sync is turned off")
+/// sync.isMissing(Failure(.unavailable, "sync is turned off", code: Problem.syncOff))
 /// sync.isThere()
 /// ```
 public final class Need: Sendable {
     private struct State {
-        var reason: String?
+        var failure: Failure?
         /// How often it went missing. A gap can be over before anyone looks.
         var gaps = 0
         var listeners: [Int: @Sendable () -> Void] = [:]
@@ -21,26 +21,26 @@ public final class Need: Sendable {
 
     public init() {}
 
-    /// It is missing, for this reason.
-    public func isMissing(_ reason: String) {
+    /// It is missing, and whoever looks at the work sees this.
+    public func isMissing(_ failure: Failure) {
         change { state in
-            if state.reason == nil { state.gaps += 1 }
-            state.reason = reason
+            if state.failure == nil { state.gaps += 1 }
+            state.failure = failure
         }
     }
 
-    public func isThere() { change { $0.reason = nil } }
+    public func isThere() { change { $0.failure = nil } }
 
     /// Why it is missing, or nothing while it is there.
-    public var reason: String? { state.withLock { $0.reason } }
+    public var failure: Failure? { state.withLock { $0.failure } }
 
     var gaps: Int { state.withLock { $0.gaps } }
 
     private func change(_ change: (inout State) -> Void) {
         let listeners = state.withLock { state in
-            let before = state.reason
+            let before = state.failure
             change(&state)
-            return before == state.reason ? [] : Array(state.listeners.values)
+            return before == state.failure ? [] : Array(state.listeners.values)
         }
         listeners.forEach { $0() }
     }

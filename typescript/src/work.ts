@@ -1,8 +1,9 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 import { backoff } from "./backoff.ts";
 import { type Attempt, type CallOptions, call, checkCount, checkTime, sleep } from "./call.ts";
-import { Failure, wordsOf } from "./failure.ts";
+import { Failure, type FailureData } from "./failure.ts";
 import { missingOf, type Need, watch } from "./need.ts";
+import { equal } from "./plain.ts";
 
 const RESTARTS = 5;
 const LONGEST_WAIT = 30_000;
@@ -18,9 +19,9 @@ const LOOKS = 4;
 /** What supervised work is doing. */
 export type Status =
   | { state: "running"; restarts: number }
-  | { state: "waiting"; restarts: number; reason: string }
-  | { state: "failed"; restarts: number; reason: string }
-  | { state: "resting"; reason: string }
+  | { state: "waiting"; restarts: number; failure: FailureData }
+  | { state: "failed"; restarts: number; failure: FailureData }
+  | { state: "resting"; failure: FailureData }
   | { state: "done" }
   | { state: "stopped" };
 
@@ -122,10 +123,10 @@ export class Worker implements AsyncDisposable {
     let failures = 0;
     try {
       for (;;) {
-        const reason = missingOf(needs);
-        if (reason !== undefined) {
-          this.#change({ state: "resting", reason });
-          await wait(Infinity, stop, needs, () => missingOf(needs) !== reason);
+        const failure = missingOf(needs);
+        if (failure !== undefined) {
+          this.#change({ state: "resting", failure });
+          await wait(Infinity, stop, needs, () => !equal(missingOf(needs), failure));
           if (stop.aborted) return this.#change({ state: "stopped" });
           restarts = failures = 0;
           continue;
@@ -141,7 +142,7 @@ export class Worker implements AsyncDisposable {
         if (end.lasted >= STARTED_WELL) failures = 0;
         if (end.lasted >= RECOVERED) restarts = 0;
         const gaveUp = restarts >= most;
-        this.#change({ state: gaveUp ? "failed" : "waiting", restarts, reason: end.reason });
+        this.#change({ state: gaveUp ? "failed" : "waiting", restarts, failure: end.failure });
         if (gaveUp && needs.length === 0) return;
         restarts++;
         failures++;
@@ -152,7 +153,7 @@ export class Worker implements AsyncDisposable {
       }
     } catch (error) {
       // Only a need can throw here, and then nobody would hear when it is back.
-      this.#change({ state: "failed", restarts, reason: wordsOf(error) });
+      this.#change({ state: "failed", restarts, failure: Failure.from(error).toJSON() });
     }
   }
 }
@@ -178,7 +179,7 @@ async function oneRun(
   letGo: AbortSignal,
   needs: readonly Need[],
   body: (run: Run) => Promise<void>,
-): Promise<"done" | "rests" | { reason: string; lasted: number }> {
+): Promise<"done" | "rests" | { failure: FailureData; lasted: number }> {
   const over = new AbortController();
   const signal = AbortSignal.any([stop, over.signal]);
   const started = performance.now();
@@ -213,7 +214,7 @@ async function oneRun(
     const left = sleep(Infinity, AbortSignal.any([letGo, over.signal])).then(() => "rests" as const);
     const run = (async () => body({ signal, alive }))().then(
       () => "done" as const,
-      (error: unknown) => ({ reason: wordsOf(error) }),
+      (error: unknown) => ({ failure: Failure.from(error).toJSON() }),
     );
     let first = await Promise.race([run, silence, rests, left]);
     const lasted = seen - started;
@@ -226,7 +227,10 @@ async function oneRun(
       // A gap that came in the meantime counts too.
       first = await Promise.race([rests, Promise.resolve(first)]);
     }
-    if (first === "silent") return { reason: `no sign of life for ${quiet} ms`, lasted };
+    if (first === "silent") {
+      const failure = new Failure("timeout", `no sign of life for ${quiet} ms`).toJSON();
+      return { failure, lasted };
+    }
     return typeof first === "string" ? first : { ...first, lasted };
   } finally {
     unsubscribe?.();
@@ -264,9 +268,8 @@ export class Queue<T> {
     await call(this.#name, { within, signal }, place).catch((error: unknown) => {
       // It is in the queue, however late the call noticed.
       if (placed) return;
-      const { kind, reason, peer, attempts } = Failure.from(error);
-      const why = kind === "timeout" ? `it stayed full, ${reason}` : reason;
-      throw new Failure(kind, why, { peer, attempts, cause: error });
+      const failure = Failure.from(error);
+      throw failure.kind === "timeout" ? failure.because(`it stayed full, ${failure.reason}`) : failure;
     });
   }
 

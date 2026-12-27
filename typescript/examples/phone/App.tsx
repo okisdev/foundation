@@ -4,8 +4,14 @@
  * Run it with `EXPO_PUBLIC_SERVICE=http://<address> pnpm start`. The service answers `GET /folders?seen=<number>` with a numbered view, and adds the name that `POST /folders` sends.
  */
 import {
+  type Code,
+  codeMeaning,
+  codes,
   Failure,
+  type FailureData,
+  type Handlers,
   Latest,
+  meaning,
   type Numbered,
   openStore,
   request,
@@ -30,6 +36,28 @@ function foldersOf(data: unknown): string[] {
   throw new TypeError("it is not a list of folders");
 }
 
+/** What this app and its service tell a person. The app has the words, in the language of the phone. */
+const told = codes({ folders_off: {}, folder_exists: { name: "text" }, no_network: {}, in_background: {} });
+const english: Handlers<typeof told, string> = {
+  codes: {
+    folders_off: () => "The folders are turned off.",
+    folder_exists: ({ name }) => `${name} is there already.`,
+    no_network: () => "There is no network.",
+    in_background: () => "It goes on when you come back.",
+  },
+  denied: () => "Sign in to see the folders.",
+  busy: () => "That was too often. Wait a moment.",
+  timeout: () => "It took too long. Try again.",
+  unavailable: () => "The folders cannot be reached.",
+  refused: () => "That is not possible.",
+  too_large: () => "That is too much at once.",
+  broken: () => "Something is wrong. We have to repair it.",
+  cancelled: () => "It was cancelled.",
+};
+const words = (failure: FailureData) => meaning(failure, told, english);
+const codeWords = (code: Code) => codeMeaning(code, told, english.codes) ?? code.code;
+const asking = new Failure("unavailable", "it was not asked yet").toJSON();
+
 interface Known {
   folders: string[] | null;
 }
@@ -52,15 +80,16 @@ async function ask(seen: number | undefined, signal: AbortSignal): Promise<Numbe
 }
 
 export function App() {
-  const [shown, setShown] = useState<View<string[]>>(() => view.on(view.off(""), Date.now() + 20_000));
+  const [shown, setShown] = useState<View<string[]>>(() => ({
+    state: "loading",
+    until: Date.now() + 20_000,
+  }));
   const [name, setName] = useState("");
   const [saved, setSaved] = useState("");
 
   useEffect(() => {
     const tell = (status: Status) => {
-      if (!("reason" in status)) return;
-      const failure = new Failure("unavailable", status.reason);
-      setShown((now) => view.settle(now, { failure }));
+      if ("failure" in status) setShown((now) => view.settle(now, status));
     };
     // The folders of last time need no network, so they are there first.
     const known = openStore(textSlot(Storage, "known"), FORMAT);
@@ -68,7 +97,7 @@ export function App() {
       if (folders === null) return;
       setShown((now) => {
         if ("value" in now) return now;
-        return { state: "stale", value: folders, reason: "reason" in now ? now.reason : "asking" };
+        return { state: "stale", value: folders, failure: "failure" in now ? now.failure : asking };
       });
     });
     const following = work({ quiet: 30_000, restarts: Infinity, needs }, async ({ signal, alive }) => {
@@ -105,7 +134,7 @@ export function App() {
       setSaved(`Saved ${name}`);
       setName("");
     } catch (error) {
-      setSaved(Failure.from(error).message);
+      setSaved(words(Failure.from(error)));
     }
   };
 
@@ -113,11 +142,11 @@ export function App() {
     <Box style={styles.page}>
       <Text testID="folders">
         {view.match(shown, {
-          off: ({ reason }) => `Nothing here: ${reason}`,
+          off: codeWords,
           loading: () => "Loading",
           ready: ({ value }) => value.join(", "),
-          stale: ({ value, reason }) => `${value.join(", ")} (not up to date: ${reason})`,
-          failed: ({ reason }) => `It did not work: ${reason}`,
+          stale: ({ value, failure }) => `${value.join(", ")} (${words(failure)})`,
+          failed: ({ failure }) => words(failure),
         })}
       </Text>
       <TextInput accessibilityLabel="New folder" value={name} onChangeText={setName} style={styles.input} />

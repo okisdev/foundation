@@ -6,7 +6,7 @@
  * @module
  */
 export { receive, receiveJson, type ReceiveOptions } from "./receive.ts";
-export { type Reply, replyOf, responseOf } from "./reply.ts";
+export { type Reply, replyOf, responseOf, told } from "./reply.ts";
 export { memoryNotes, type Note, type Notes, once, type OnceOptions } from "./once.ts";
 export { signatureOf, type Signed, verify } from "./signature.ts";
 export { type Counts, memoryCounts, Tries, type TriesOptions } from "./tries.ts";

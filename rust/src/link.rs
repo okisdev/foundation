@@ -774,9 +774,6 @@ async fn read<S: Side>(
                 let work = lock(answers).spawn(async move {
                     let reply = match caught(side.answer(question)).await {
                         Ok(answer) => json!({ "id": id, "answer": answer }),
-                        Err(failure) if failure.is_denied() => {
-                            json!({ "id": id, "failure": failure, "denied": true })
-                        }
                         Err(failure) => json!({ "id": id, "failure": failure }),
                     };
                     let room = Arc::clone(&shared.room).acquire_owned().await;
@@ -871,16 +868,7 @@ impl Received {
             } else if let Some(answer) = fields.remove("answer") {
                 Self::Answer(id, Ok(answer))
             } else if let Some(failure) = fields.remove("failure") {
-                let failure: Failure = serde_json::from_value(failure).ok()?;
-                let reason = failure.reason.clone();
-                let failure = failure.because(reason);
-                Self::Answer(
-                    id,
-                    Err(match fields.remove("denied") {
-                        Some(denied) => (denied == true).then(|| failure.marked_denied())?,
-                        None => failure,
-                    }),
-                )
+                Self::Answer(id, Err(serde_json::from_value(failure).ok()?))
             } else {
                 (fields.remove("cancel")? == true).then_some(Self::Cancel(id))?
             }

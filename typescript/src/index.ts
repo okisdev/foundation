@@ -19,7 +19,15 @@ export {
   periods,
   type Try,
 } from "./delivery.ts";
-export { Failure, type FailureDetails, type Kind } from "./failure.ts";
+export {
+  type About,
+  type Code,
+  Failure,
+  type FailureData,
+  type FailureDetails,
+  type Kind,
+  type Values,
+} from "./failure.ts";
 export { accept, compare, type Identity, type Match } from "./identity.ts";
 export {
   type Link,
@@ -32,6 +40,7 @@ export {
 } from "./link.ts";
 export { lines, type LinesOptions } from "./lines.ts";
 export { type Answer, request, requestLines, type RequestOptions, type SendOptions } from "./request.ts";
+export { type CodeHandlers, codeMeaning, type Codes, codes, type Handlers, meaning } from "./code.ts";
 export { type Need, need } from "./need.ts";
 export {
   bringForward,

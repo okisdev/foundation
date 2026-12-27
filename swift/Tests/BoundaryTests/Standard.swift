@@ -86,11 +86,18 @@ func cases<Fields: Checked>(_ boundary: String, _ group: String, _: Fields.Type 
 }
 
 struct ExpectedFailure: Checked {
-    static let known: Set = ["kind", "reason", "peer", "denied"]
+    static let known: Set = ["kind", "reason", "peer", "about", "code", "with"]
     let kind: Failure.Kind
     let reason: String?
     let peer: String?
-    var denied: Bool?
+    var about: Failure.About?
+    var code: String?
+    var with: [String: JSON]?
+
+    /// The failure itself, where a case says what happens and not what is expected.
+    var made: Failure {
+        Failure(kind, reason ?? "", about: about).coded(code.map { Code($0, with ?? [:]) }).by(peer ?? "")
+    }
 }
 
 func expect(_ failure: Failure?, _ expected: ExpectedFailure?, at location: SourceLocation = #_sourceLocation) {
@@ -98,7 +105,11 @@ func expect(_ failure: Failure?, _ expected: ExpectedFailure?, at location: Sour
     if let reason = expected?.reason {
         #expect(failure?.reason.contains(reason) == true, "\(String(describing: failure))", sourceLocation: location)
     }
-    if let denied = expected?.denied { #expect(failure?.isDenied == denied, sourceLocation: location) }
+    if let expected {
+        let code = expected.code.map { Code($0, expected.with ?? [:]) }
+        #expect(failure?.about == expected.about, sourceLocation: location)
+        #expect(failure?.code == code, sourceLocation: location)
+    }
     if let peer = expected?.peer { #expect(failure?.peer == peer, sourceLocation: location) }
 }
 

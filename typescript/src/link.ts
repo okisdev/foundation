@@ -304,7 +304,7 @@ export class Link implements Disposable {
       waiting?.resolve(message.answer);
       return true;
     }
-    const failure = parseFailure(message.failure, message.denied === true);
+    const failure = parseFailure(message.failure);
     if (!failure) return false;
     this.#waiting.delete(id);
     waiting?.reject(failure);
@@ -337,9 +337,8 @@ export class Link implements Disposable {
     try {
       await this.#options.catchUp?.(this);
     } catch (error) {
-      const { kind, message, retryAfter } = Failure.from(error);
-      const details = retryAfter === undefined ? {} : { retryAfter };
-      this.#stop(new Failure(kind, `it could not catch up: ${message}`, { ...details, cause: error }));
+      const failure = Failure.from(error);
+      this.#stop(failure.because(`it could not catch up: ${failure.message}`));
       return;
     }
     if (this.#end) return;
@@ -416,8 +415,7 @@ export class Link implements Disposable {
       if (answer === null) throw new Failure("refused", "it answers no questions");
       text = encode({ id, answer: (await answer(question, { signal: work.signal })) ?? null });
     } catch (error) {
-      const failure = Failure.from(error);
-      text = encode({ id, failure, ...(failure.about === "denied" ? { denied: true } : {}) });
+      text = encode({ id, failure: Failure.from(error) });
     }
     await this.#send(text, () => !work.signal.aborted);
     // Only now, because until then it takes up room here.

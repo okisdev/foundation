@@ -12,9 +12,10 @@ use foundation::{
     work::{Ended, Need, Run, Status, need, queue},
 };
 use serde::Deserialize;
+use serde_json::Value;
 use tokio::time::{Instant, advance, sleep, sleep_until};
 
-use crate::{Expected, Report, cases};
+use crate::{Expected, Report, cases, support::Happened};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -50,7 +51,7 @@ struct Step {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WorkerExpect {
-    status: Option<Status>,
+    status: Option<Value>,
     runs: u32,
     ended: Option<String>,
     alive: Option<bool>,
@@ -61,20 +62,21 @@ struct WorkerExpect {
 struct Missing {
     from: u64,
     to: Option<u64>,
-    reason: String,
+    failure: Happened,
 }
 
 /// Goes missing and comes back when the case says so.
 #[expect(clippy::disallowed_methods, reason = "it ends with the case")]
 fn need_of(missing: Missing) -> Need {
+    let failure = Failure::from(missing.failure);
     let since = Instant::now();
     let (presence, need) = need();
     if missing.from == 0 {
-        presence.missing(&missing.reason);
+        presence.missing(failure.clone());
     }
     tokio::spawn(async move {
         sleep_until(since + Duration::from_millis(missing.from)).await;
-        presence.missing(missing.reason);
+        presence.missing(failure);
         if let Some(to) = missing.to {
             sleep_until(since + Duration::from_millis(to)).await;
             presence.there();
@@ -126,32 +128,6 @@ async fn perform(run: Run, step: Step, alive: Alive) -> Result<(), Failure> {
     }
 }
 
-fn includes(actual: &Status, expected: &Status) -> bool {
-    match (actual, expected) {
-        (
-            Status::Waiting {
-                restarts: a,
-                reason: actual,
-            },
-            Status::Waiting {
-                restarts: b,
-                reason: expected,
-            },
-        )
-        | (
-            Status::Failed {
-                restarts: a,
-                reason: actual,
-            },
-            Status::Failed {
-                restarts: b,
-                reason: expected,
-            },
-        ) => a == b && actual.contains(expected),
-        _ => actual == expected,
-    }
-}
-
 #[tokio::test(start_paused = true)]
 async fn workers() {
     let mut report = Report::default();
@@ -198,11 +174,9 @@ async fn workers() {
             advance(Duration::from_millis(to - from)).await;
         }
         sleep_until(started + Duration::from_millis(case.at)).await;
-        let actual = watch.status();
-        if let Some(expected) = case.expect.status
-            && !includes(&actual, &expected)
-        {
-            report.equal(&name, "the status", actual, expected);
+        if let Some(expected) = case.expect.status {
+            let actual = serde_json::to_value(watch.status()).unwrap();
+            report.state(&name, "the status", actual, expected);
         }
         report.equal(
             &name,
@@ -226,7 +200,7 @@ async fn a_closure_that_panics_before_it_has_a_future_is_seen() {
     sleep(Duration::from_secs(1)).await;
     let expected = Status::Failed {
         restarts: 1,
-        reason: "no such file".to_owned(),
+        failure: Failure::broken("no such file"),
     };
     assert_eq!(worker.status(), expected);
 }
@@ -267,7 +241,7 @@ async fn a_gap_that_nobody_saw_brings_back_work_that_was_given_up() {
         });
     sleep(Duration::from_millis(500)).await;
     assert!(matches!(worker.status(), Status::Failed { .. }));
-    presence.missing("no network");
+    presence.missing(Failure::unavailable("no network"));
     presence.there();
     sleep(Duration::from_millis(500)).await;
     assert_eq!(worker.status(), Status::Running { restarts: 0 });

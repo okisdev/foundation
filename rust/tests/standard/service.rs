@@ -13,17 +13,17 @@ use std::{
 };
 
 use foundation::{
-    Failure, Kind,
+    About, Failure, Kind,
     service::{Away, Count, Counts, Deeds, DeedsHere, Known, Tries, once, receive, told},
 };
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tokio::{
     io::{AsyncRead, ReadBuf},
     time::{Instant, Sleep, sleep, sleep_until, timeout},
 };
 
-use crate::{Expected, Report, cases};
+use crate::{Expected, Report, cases, support::Happened};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -370,19 +370,19 @@ async fn whoever_is_late_does_not_answer_for_the_next_one() {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StatusCase {
-    failure: Happened,
-    #[serde(default)]
-    busy: bool,
+    failure: Inside,
     expect: StatusExpect,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Happened {
+struct Inside {
     kind: Kind,
     reason: String,
+    about: Option<About>,
+    code: Option<String>,
     #[serde(default)]
-    denied: bool,
+    with: Map<String, Value>,
     #[serde(default)]
     raw: bool,
     peer: Option<String>,
@@ -393,7 +393,7 @@ struct Happened {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct StatusExpect {
     status: u16,
-    reason: Option<String>,
+    failure: Expected,
     retry_after: Option<u64>,
 }
 
@@ -408,13 +408,17 @@ fn statuses() {
                 Kind::Refused => ErrorKind::PermissionDenied,
                 _ => ErrorKind::ConnectionReset,
             };
-            Error::new(kind, happened.reason).into()
-        } else if happened.denied {
-            Failure::denied(happened.reason)
-        } else if case.busy {
-            Failure::busy(happened.reason, wait.unwrap())
+            let mut raw = Failure::from(Error::new(kind, happened.reason));
+            raw.about = happened.about;
+            raw
         } else {
-            Failure::new(happened.kind, happened.reason)
+            Failure::from(Happened {
+                kind: happened.kind,
+                reason: happened.reason,
+                about: happened.about,
+                code: happened.code,
+                with: happened.with,
+            })
         };
         if let Some(wait) = wait {
             failure = failure.retry_after(wait);
@@ -423,7 +427,14 @@ fn statuses() {
         failure.peer = happened.peer.unwrap_or_default();
         let told = told(&failure);
         report.equal(&name, "the status", told.status, case.expect.status);
-        report.equal(&name, "the reason", told.reason, case.expect.reason);
+        let nothing = case.expect.failure.reason.as_deref() == Some("");
+        report.equal(
+            &name,
+            "says nothing",
+            told.failure.reason.is_empty(),
+            nothing,
+        );
+        report.failure(&name, Some(&told.failure), Some(&case.expect.failure));
         let wait = case.expect.retry_after;
         report.equal(&name, "the wait", told.retry_after, wait);
     }

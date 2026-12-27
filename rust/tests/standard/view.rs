@@ -1,19 +1,18 @@
 use std::time::Duration;
 
-use foundation::{Failure, Latest, View};
+use foundation::{Code, Failure, Latest, View};
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::time::{Instant, sleep_until};
 
-use crate::{Report, cases};
+use crate::{Report, cases, support::Happened};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct ViewCase {
-    start: View<i64>,
+    start: Value,
     events: Vec<Event>,
     expect: Value,
-    reason_includes: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -22,35 +21,35 @@ enum Event {
     Load(u64),
     On(u64),
     Value(i64),
-    Failure(String),
-    Denied(String),
+    Failure(Happened),
     At(u64),
-    Off(String),
+    Off(Code),
 }
 
 #[test]
 fn views() {
+    let start = |mut state: Value| -> View<i64> {
+        if let Some(failure) = state.get_mut("failure") {
+            let happened: Happened = serde_json::from_value(failure.take()).unwrap();
+            *failure = serde_json::to_value(Failure::from(happened)).unwrap();
+        }
+        serde_json::from_value(state).unwrap()
+    };
     let mut report = Report::default();
     for (name, case) in cases::<ViewCase>("view", "view") {
         let view = case
             .events
             .into_iter()
-            .fold(case.start, |view, event| match event {
+            .fold(start(case.start), |view, event| match event {
                 Event::Load(until) => view.load(until),
                 Event::On(until) => view.on(until),
                 Event::Value(value) => view.settle(Ok(value)),
-                Event::Failure(reason) => view.settle(Err(Failure::unavailable(reason))),
-                Event::Denied(reason) => view.settle(Err(Failure::denied(reason))),
+                Event::Failure(happened) => view.settle(Err(happened.into())),
                 Event::At(now) => view.at(now),
-                Event::Off(reason) => View::off(reason),
+                Event::Off(code) => View::Off { code },
             });
-        let mut actual = serde_json::to_value(&view).unwrap();
-        if let Some(part) = case.reason_includes {
-            let reason = actual.as_object_mut().unwrap().remove("reason").unwrap();
-            let includes = reason.as_str().unwrap().contains(&part);
-            report.equal(&name, "the reason fits", includes, true);
-        }
-        report.equal(&name, "the view", actual, case.expect);
+        let actual = serde_json::to_value(&view).unwrap();
+        report.state(&name, "the view", actual, case.expect);
     }
     report.finish();
 }
