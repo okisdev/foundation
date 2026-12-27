@@ -25,10 +25,10 @@ export interface LogRecord {
 
 export type RecordDetails = Pick<LogRecord, "with" | "private" | "failure">;
 
-/** Where records go. A place that fails loses the records it was given, and the log counts them. */
+/** Where records go. A place that throws loses all records it was given, and the log counts them. */
 export interface LogPlace {
-  /** Writes everything that waits, the oldest first. It is asked again only when it is done. It can return how many of them it could not take. */
-  write(records: readonly LogRecord[]): void | Promise<void | number>;
+  /** Writes everything that waits, the oldest first. It is asked again only when it is done. It can return those that it could not take. */
+  write(records: readonly LogRecord[]): void | Promise<void | readonly LogRecord[]>;
 }
 
 /** Only a text that stands in the code. What differs from one time to the next is a value. */
@@ -37,8 +37,9 @@ type Constant<S extends string> = Record<never, never> extends Record<S, true> ?
 
 /** The errors of the platform: those of the program, or the console of a page. */
 const platform: LogPlace = {
-  write: (records) => {
+  write: async (records) => {
     for (const record of records) print(record);
+    await drained();
   },
 };
 
@@ -49,11 +50,25 @@ function print(record: LogRecord): void {
   say(JSON.stringify(record));
 }
 
+interface Output {
+  writableNeedDrain?: boolean;
+  once?: (event: "drain", listener: () => void) => void;
+}
+
+/** In Node, the console keeps in memory what the reader of the error output has not taken yet, without a limit. */
+async function drained(): Promise<void> {
+  const { process } = globalThis as { process?: { stderr?: Output } };
+  const output = process?.stderr;
+  if (output?.writableNeedDrain !== true) return;
+  await new Promise<void>((resolve) => output.once?.("drain", resolve));
+}
+
 class Log {
   #place: LogPlace = platform;
   readonly #waiting: LogRecord[] = [];
   /** How many are being written. */
   #writing = 0;
+  #isBusy = false;
   #lost = 0;
   #idle: (() => void)[] = [];
 
@@ -86,7 +101,7 @@ class Log {
   /** Waits until everything is written, before the program ends. Returns whether it is. */
   async flush(within: number): Promise<boolean> {
     checkTime("within", within);
-    if (this.#writing === 0) return true;
+    if (!this.#isBusy) return true;
     const waited = new AbortController();
     const idle = new Promise<true>((resolve) => this.#idle.push(() => resolve(true)));
     const isWritten = await Promise.race([idle, sleep(within, waited.signal).then(() => false)]);
@@ -103,7 +118,10 @@ class Log {
     }
     if (this.#lost > 0) this.#waiting.push(this.#losses());
     this.#waiting.push(recordOf({ at: Date.now(), level, from, says, ...details }));
-    if (this.#writing === 0) void this.#write();
+    if (this.#isBusy) return;
+    this.#isBusy = true;
+    // Not at once, because whoever records is in the middle of something.
+    void Promise.resolve().then(() => this.#write());
   }
 
   #losses(): LogRecord {
@@ -121,20 +139,22 @@ class Log {
       if (isWritten && this.#waiting.length === 0 && this.#lost > 0) this.#waiting.push(this.#losses());
     }
     this.#writing = 0;
+    this.#isBusy = false;
     for (const tell of this.#idle.splice(0)) tell();
   }
 
+  /** Whether the place took any of them. */
   async #put(records: readonly LogRecord[]): Promise<boolean> {
+    let lost = records;
     try {
-      const lost = await this.#place.write(records);
-      this.#lost += lost ?? 0;
-      return true;
+      lost = (await this.#place.write(records)) ?? [];
     } catch {
-      for (const { from, with: values } of records) {
-        this.#lost += from === "log" ? Number(values?.["count"] ?? 1) : 1;
-      }
-      return false;
+      // All of them are lost.
     }
+    for (const { from, with: values } of lost) {
+      this.#lost += from === "log" ? Number(values?.["count"] ?? 1) : 1;
+    }
+    return lost.length < records.length;
   }
 }
 
@@ -143,8 +163,15 @@ export const log: Log = new Log();
 
 /** Where in the code something went wrong that nobody expected. */
 export function placeOf(error: unknown): Values {
-  const cause = error instanceof Failure && error.kind === "broken" ? error.cause : error;
-  return cause instanceof Error && !(cause instanceof Failure) && cause.stack ? { stack: cause.stack } : {};
+  try {
+    const cause = error instanceof Failure && error.kind === "broken" ? error.cause : error;
+    if (!(cause instanceof Error) || cause instanceof Failure) return {};
+    const { stack } = cause;
+    return typeof stack === "string" ? { stack } : {};
+  } catch {
+    // An error can bring a `stack` of its own that fails.
+    return {};
+  }
 }
 
 function recordOf({ at, level, from, says, with: values, private: closed, failure }: LogRecord): LogRecord {

@@ -45,7 +45,7 @@ public protocol Shelf<Item>: Sendable {
     var name: String { get }
     /// The parcel with the earliest `due` of those that are not lost.
     func next() async throws -> Parcel<Item>?
-    /// Replaces the parcel with this id if it has still been tried this often, in one step that no other program can come between, and returns whether it did.
+    /// Replaces the parcel with this id if it has still been tried this often and is not lost, in one step that no other program can come between, and returns whether it did.
     func save(_ parcel: Parcel<Item>, ifTries tries: Int) async throws -> Bool
     /// Removes the parcel with this id if it has still been tried this often.
     func remove(_ id: String, ifTries tries: Int) async throws
@@ -88,7 +88,7 @@ public func deliver<Place: Shelf>(
             if parcel.isUnderWay, now > end {
                 // It ended its program, and there is no time left to find out whether it does so again.
                 parcel.lose(Failure(.broken, "the program ended while it was sent").by(peer, attempts: tries))
-                if try await shelf.save(parcel, ifTries: tries) { parcel.recordLoss(peer) }
+                if try await shelf.save(parcel, ifTries: tries) { parcel.recordLoss() }
                 continue
             }
             let before = parcel
@@ -121,7 +121,7 @@ public func deliver<Place: Shelf>(
                 } else {
                     parcel.failure = error.stored
                 }
-                if try await shelf.save(parcel, ifTries: parcel.tries), parcel.isLost { parcel.recordLoss(peer) }
+                if try await shelf.save(parcel, ifTries: parcel.tries), parcel.isLost { parcel.recordLoss() }
                 continue
             }
             try await shelf.remove(parcel.id, ifTries: parcel.tries)
@@ -138,9 +138,9 @@ extension Parcel {
     }
 
     /// Only by the one who saved that it is lost, so that it is recorded once.
-    fileprivate func recordLoss(_ peer: String) {
+    fileprivate func recordLoss() {
         Log.error(
-            peer, "it was never delivered", with: ["tries": .number(tries)], private: ["id": .text(id)],
+            "delivery", "it was never delivered", with: ["tries": .number(tries)], private: ["id": .text(id)],
             failure: failure)
     }
 
@@ -234,7 +234,8 @@ public final class Outbox<Item: Stored>: Shelf {
     public func save(_ parcel: Parcel<Item>, ifTries tries: Int) throws(Failure) -> Bool {
         var isSaved = false
         try change { parcels in
-            guard let index = parcels.firstIndex(where: { $0.id == parcel.id && $0.tries == tries }) else { return }
+            guard let index = parcels.firstIndex(where: { $0.id == parcel.id && $0.tries == tries && !$0.isLost })
+            else { return }
             parcels[index] = parcel
             isSaved = true
         }

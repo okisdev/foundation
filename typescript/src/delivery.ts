@@ -46,7 +46,7 @@ export interface Outgoing<T> {
   /** The item that is not lost and has the least `at`. */
   first(): Promise<Item<T> | undefined>;
   /**
-   * Puts `next` in the place of the item with its id, only when that one still has `tries` tries, and answers whether it did. In a database that is one statement: `update … where id = ? and tries = ?`.
+   * Puts `next` in the place of the item with its id, only when that one still has `tries` tries and is not lost, and answers whether it did. In a database that is one statement: `update … where id = ? and tries = ? and not lost`.
    *
    * With `null`, the item is removed.
    */
@@ -104,7 +104,7 @@ export async function deliver<T>(
         attempts: 1,
       });
       if (await place.change(found.id, found.tries, { ...found, failure, lost: true })) {
-        recordLoss(peer, found.id, found.tries, failure);
+        recordLoss(found.id, found.tries, failure);
       }
       continue;
     }
@@ -130,13 +130,13 @@ export async function deliver<T>(
     );
     // Nobody else has it, unless this took longer than it may.
     const isOurs = await place.change(id, tries, next);
-    if (isOurs && next?.lost && next.failure) recordLoss(peer, id, tries, next.failure);
+    if (isOurs && next?.lost && next.failure) recordLoss(id, tries, next.failure);
   }
   return 0;
 }
 
-function recordLoss(peer: string, id: string, tries: number, failure: Failure): void {
-  log.error(peer, "it was never delivered", { with: { tries }, private: { item: id }, failure });
+function recordLoss(id: string, tries: number, failure: Failure): void {
+  log.error("delivery", "it was never delivered", { with: { tries }, private: { item: id }, failure });
 }
 
 function pauseAfter(tries: number): number {
@@ -258,7 +258,7 @@ export class Outbox<T> implements Outgoing<T> {
   async change(id: string, tries: number, next: Item<T> | null): Promise<boolean> {
     let isMine = false;
     await this.#replace(id, (one) => {
-      isMine = one.tries === tries;
+      isMine = one.tries === tries && !one.lost;
       return isMine ? next : one;
     });
     return isMine;

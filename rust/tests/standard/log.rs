@@ -414,6 +414,19 @@ fn a_log_that_was_larger_keeps_its_newest_lines() {
 }
 
 #[test]
+fn a_log_that_is_just_full_keeps_its_last_line() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("app.log");
+    let line = "{\"at\":0,\"level\":\"info\",\"from\":\"sync\",\"says\":\"test\"}\n";
+    // Of two lines, the newer one begins exactly where the room does.
+    for text in [line.to_owned(), line.repeat(2)] {
+        replace(&path, text.as_bytes()).unwrap();
+        let size = u64::try_from(line.len() * 2).unwrap();
+        assert_eq!(File::open(&path, size).unwrap().records().unwrap().len(), 1);
+    }
+}
+
+#[test]
 fn a_record_that_is_too_large_does_not_push_out_the_others() {
     let folder = tempfile::tempdir().unwrap();
     let mut file = File::open(folder.path().join("app.log"), 1000).unwrap();
@@ -428,6 +441,13 @@ fn a_record_that_is_too_large_does_not_push_out_the_others() {
 fn only_its_owner_can_read_a_log() {
     use std::os::unix::fs::PermissionsExt;
     let folder = tempfile::tempdir().unwrap();
+    // Others can read these.
+    fs::create_dir(folder.path().join("logs")).unwrap();
+    for name in ["logs/app.log", "logs/app.log.old"] {
+        let path = folder.path().join(name);
+        fs::File::create(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    }
     let mut file = File::open(folder.path().join("logs/app.log"), 1000).unwrap();
     for number in 1..=20 {
         file.write(&numbered(number)).unwrap();

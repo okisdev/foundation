@@ -25,6 +25,7 @@ An item with the id of one that waits is the same item, and is not added again. 
 - A refusal ends the tries at once, and so does an answer that is too large. Anything else is tried again. A try that was cut off because the program ends says nothing about the item, which waits as before.
 - The first wait is 1 s and doubles up to 1 h, at a random length between half of that and all of it. A wait that the peer names is the least, but nothing waits longer than a day.
 - The owner states how long an item may be tried in all. After that it is given up. When that time ended while no program ran, the item gets one last try, unless its program ended in the middle of the one before.
+- An item is given up once. Of two that try it at the same moment, only one saves that, because a change counts only for an item that nobody has changed or given up meanwhile.
 - An item that was given up stays, with its last failure, until somebody tries it again or removes it. Success is never reported for it.
 
 The time is the time of day, because it has to outlive the program. A clock that was set back would let an item wait for years, so one that would wait longer than a day from now is due.

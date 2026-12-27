@@ -1,4 +1,4 @@
-import { appendFile, mkdir, open, readFile, rename, stat } from "node:fs/promises";
+import { appendFile, chmod, mkdir, open, readFile, rename, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import { checkCount } from "../call.ts";
@@ -35,38 +35,62 @@ export class FileLog implements LogPlace {
     this.#half = Math.floor(size / 2);
   }
 
-  write(records: readonly LogRecord[]): Promise<number> {
+  write(records: readonly LogRecord[]): Promise<readonly LogRecord[]> {
     return this.#next(async () => {
-      if (!this.#isWhole) {
-        for (const path of [`${this.#path}.old`, this.#path]) await shorten(path, this.#half);
+      const lost: LogRecord[] = [];
+      let group: { record: LogRecord; line: Buffer }[] = [];
+      let length = 0;
+      /** Puts what was gathered behind the rest, all at once. */
+      const put = async () => {
+        if (group.length === 0) return;
+        try {
+          await append(this.#path, Buffer.concat(group.map(({ line }) => line)));
+        } catch {
+          // It can have been written in part.
+          this.#isWhole = false;
+          lost.push(...group.map(({ record }) => record));
+        }
+        group = [];
+      };
+      try {
+        length = await this.#begin();
+      } catch {
+        return records;
       }
-      const cut = this.#isWhole ? "" : await this.#cut();
-      let length = (await sizeOf(this.#path)) + cut.length;
-      let lost = 0;
-      let waiting: Buffer[] = [Buffer.from(cut)];
-      for (const record of records) {
+      for (const [index, record] of records.entries()) {
         const line = Buffer.from(`${JSON.stringify(record)}\n`);
         if (line.length > this.#half) {
-          lost++;
+          lost.push(record);
           continue;
         }
         if (length + line.length > this.#half) {
-          await append(this.#path, Buffer.concat(waiting));
-          await rename(this.#path, `${this.#path}.old`);
-          waiting = [];
+          await put();
+          try {
+            await rename(this.#path, `${this.#path}.old`);
+          } catch {
+            return [...lost, ...records.slice(index)];
+          }
           length = 0;
         }
-        waiting.push(line);
+        group.push({ record, line });
         length += line.length;
       }
-      await append(this.#path, Buffer.concat(waiting));
-      this.#isWhole = true;
+      await put();
       return lost;
-    }).catch((error: unknown) => {
-      // The last line can have been written in part.
-      this.#isWhole = false;
-      throw error;
     });
+  }
+
+  /** Makes sure that the next line stands by itself, in a file that only its owner can read, and returns the size of that. */
+  async #begin(): Promise<number> {
+    if (!this.#isWhole) {
+      for (const path of [`${this.#path}.old`, this.#path]) {
+        await shorten(path, this.#half);
+        await chmod(path, 0o600).catch(unlessMissing(undefined));
+      }
+      if (await this.#isCut()) await append(this.#path, Buffer.from("\n"));
+      this.#isWhole = true;
+    }
+    return sizeOf(this.#path);
   }
 
   /** Everything that was recorded and is still there, the oldest first. */
@@ -82,13 +106,13 @@ export class FileLog implements LogPlace {
     return (await this.records()).map((record) => `${JSON.stringify(shared(record))}\n`).join("");
   }
 
-  /** The end of a line that was cut off, so that the next one stands by itself. */
-  async #cut(): Promise<string> {
+  /** Whether the last line has no end. */
+  async #isCut(): Promise<boolean> {
     const length = await sizeOf(this.#path);
-    if (length === 0) return "";
+    if (length === 0) return false;
     await using file = await open(this.#path, "r");
     const { buffer } = await file.read(Buffer.alloc(1), 0, 1, length - 1);
-    return buffer.toString() === "\n" ? "" : "\n";
+    return buffer.toString() !== "\n";
   }
 
   #next<T>(step: () => Promise<T>): Promise<T> {
@@ -101,8 +125,10 @@ export class FileLog implements LogPlace {
 /** Keeps the newest lines that fit, of a log that had a larger size before. */
 async function shorten(path: string, most: number): Promise<void> {
   if ((await sizeOf(path)) <= most) return;
-  const end = (await readFile(path)).subarray(-most);
-  await replace(path, end.subarray(end.indexOf("\n") + 1));
+  // One byte more, to see whether a line begins right there.
+  const end = (await readFile(path)).subarray(-most - 1);
+  const begin = end.indexOf("\n") + 1;
+  await replace(path, begin === 0 ? "" : end.subarray(begin));
 }
 
 async function append(path: string, bytes: Uint8Array): Promise<void> {

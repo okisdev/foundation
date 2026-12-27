@@ -279,6 +279,20 @@ func full(_ one: Case<FullCase>) async throws {
     }
 }
 
+@Test func `only its owner can read a log that was there before`() async throws {
+    try await inFolder { folder in
+        let paths = ["app.log", "app.log.old"].map { folder.appending(path: $0).path }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for path in paths {
+            FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o644])
+        }
+        try await FileLog(folder.appending(path: "app.log"), size: 1000).write(Record(.info, "test", "numbered"))
+        for path in paths {
+            #expect(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int == 0o600)
+        }
+    }
+}
+
 @Test func `a report holds nothing that names somebody`() async throws {
     try await inFolder { folder in
         let log = FileLog(folder.appending(path: "app.log"), size: 100_000)

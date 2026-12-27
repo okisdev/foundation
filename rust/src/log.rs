@@ -384,6 +384,7 @@ impl File {
         Folder::of(&self.path)?;
         for path in [&self.old, &self.path] {
             shorten(path, self.half)?;
+            for_owner(path)?;
         }
         let mut file = self.append()?;
         if file.metadata()?.len() > 0 && !ends_with_line(&self.path)? {
@@ -462,6 +463,21 @@ fn ends_with_line(path: &Path) -> io::Result<bool> {
     Ok(last == *b"\n")
 }
 
+/// It can be there already, and others could read it.
+#[cfg(unix)]
+fn for_owner(path: &Path) -> io::Result<()> {
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+    match fs::set_permissions(path, mode) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        done => done,
+    }
+}
+
+#[cfg(not(unix))]
+fn for_owner(_: &Path) -> io::Result<()> {
+    Ok(())
+}
+
 /// Keeps the newest lines that fit, for a log that had a larger size before.
 fn shorten(path: &Path, most: u64) -> io::Result<()> {
     let mut file = match fs::File::open(path) {
@@ -469,14 +485,17 @@ fn shorten(path: &Path, most: u64) -> io::Result<()> {
         file => file?,
     };
     let size = file.metadata()?.len();
-    // One byte is left for the end of a line that was cut off.
-    let most = most.saturating_sub(1);
-    if size <= most {
+    if size < most || (size == most && ends_with_line(path)?) {
         return Ok(());
     }
-    file.seek(SeekFrom::Start(size - most))?;
+    // From one byte earlier, to see whether a line begins right there. A line that was cut off needs one more to end it.
+    file.seek(SeekFrom::Start((size - most).saturating_sub(1)))?;
     let mut bytes = Vec::new();
-    file.take(most).read_to_end(&mut bytes)?;
+    file.read_to_end(&mut bytes)?;
+    if size == most {
+        // Nothing is before the first line, so it has to go to make room.
+        bytes.drain(..1);
+    }
     let begin = bytes.iter().position(|byte| *byte == b'\n');
     replace(path, begin.map_or(&[], |end| &bytes[end + 1..]))
 }

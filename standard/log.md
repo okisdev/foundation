@@ -30,7 +30,7 @@ A record is one JSON object:
 | --- | --- |
 | `at` | When, in milliseconds since 1970. |
 | `level` | `info` for what changed, `warning` for what can pass by itself, `error` for what somebody has to repair. |
-| `from` | The part of the program, by the name that the program gives it. |
+| `from` | The part of the program, by the name that stands in its code: that of the work, and otherwise `delivery`, `service`, `state`, or `log`. |
 | `says` | What happened, in words that stand in the code and never change. Whatever differs from one time to the next is a value. |
 | `with` | Values that say nothing about a person: counts, times, versions. Left out when there are none. |
 | `private` | Every other value: paths, names, addresses. Left out when there are none. |
@@ -48,7 +48,7 @@ A service that tells less than it knows gives the failure an `id`, eight letters
 
 - Recording does not wait, not even for a disk that hangs. What waits to be written has a limit of 1,000 records.
 - A record that finds no room, or that cannot be written, is dropped. The next one that is written comes after a record of level `warning` from `log` that says `records were lost`, with their `count`.
-- A log in a file has a largest size, which the app states. The newest records stay. A line that a crash cut off is left out when the log is read, and takes no other line with it.
+- A log in a file can be read by its owner only, also when the file was there before. It has a largest size, which the app states. The newest records stay. A line that a crash cut off is left out when the log is read, and takes no other line with it.
 
 Until an app says where its records go, they go where the platform shows the errors of a program. A program that another one starts and calls says where, because the end of its error output is the reason that its caller hears.
 

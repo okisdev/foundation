@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -54,6 +54,7 @@ cases<WrittenCase>(
     const kept = fileLog(join(folder, "app.log"), { size: 10_000 });
     log.to(kept);
     say(level, from, says, details);
+    await log.flush(1000);
     expect(await kept.records()).toEqual([expected.whole]);
     expect(
       (await kept.shared())
@@ -122,7 +123,7 @@ cases<EndsCase>(
       expect(told(failure)).toEqual(heard);
     }
     if (aside !== undefined) await openStore(memory(aside), FORMAT);
-    await vi.advanceTimersByTimeAsync(0);
+    await log.flush(1000);
     expect(records.map(({ level, from, says }) => ({ level, from, says }))).toEqual(
       expected.map(({ level, from, says }) => ({ level, from, says })),
     );
@@ -226,6 +227,13 @@ test("a place that fails harms nobody, and what it lost is counted", async () =>
 });
 
 test("only its owner can read the file, and a folder that is missing is made", async () => {
+  for (const name of ["app.log", "app.log.old"]) writeFileSync(join(folder, name), "", { mode: 0o644 });
+  log.to(fileLog(join(folder, "app.log"), { size: 1000 }));
+  log.info("test", "numbered");
+  await log.flush(1000);
+  for (const name of ["app.log", "app.log.old"]) {
+    expect(statSync(join(folder, name)).mode & 0o777).toBe(0o600);
+  }
   const path = join(folder, "a/b/app.log");
   log.to(fileLog(path, { size: 1000 }));
   log.info("test", "numbered");
@@ -236,13 +244,12 @@ test("only its owner can read the file, and a folder that is missing is made", a
 
 test("a file that cannot be written for a while goes on afterwards", async () => {
   const path = join(folder, "app.log");
-  writeFileSync(path, "");
-  chmodSync(path, 0o400);
+  mkdirSync(path);
   const kept = fileLog(path, { size: 1000 });
   log.to(kept);
   log.info("test", "numbered", { with: { n: 1 } });
   await log.flush(1000);
-  chmodSync(path, 0o600);
+  rmdirSync(path);
   log.info("test", "numbered", { with: { n: 2 } });
   await log.flush(1000);
   expect((await kept.records()).map((record) => record.with)).toEqual([{ count: 1 }, { n: 2 }]);
@@ -287,4 +294,61 @@ test("a log that had a larger size before keeps its newest lines", async () => {
   expect((await kept.records()).at(-2)!.with).toEqual({ n: 500 });
   const sizes = readdirSync(folder).map((name) => statSync(join(folder, name)).size);
   expect(Math.max(...sizes)).toBeLessThanOrEqual(1000);
+});
+
+test("a log that is too small for anything does not try forever", async () => {
+  log.to(fileLog(join(folder, "app.log"), { size: 100 }));
+  log.info("test", "numbered");
+  log.info("test", "numbered");
+  expect(await log.flush(1000)).toBe(true);
+  log.to({ write: (given) => void records.push(...given) });
+  log.info("test", "numbered");
+  await log.flush(1000);
+  expect(records.map((record) => record.with)).toEqual([{ count: 2 }, undefined]);
+});
+
+test("what was written before the file could not be turned counts as written", async () => {
+  const path = join(folder, "app.log");
+  const kept = fileLog(path, { size: 1000 });
+  log.to(kept);
+  log.info("test", "numbered", { with: { n: 1 } });
+  await log.flush(1000);
+  mkdirSync(`${path}.old`);
+  for (let n = 2; n <= 20; n++) log.info("test", "numbered", { with: { n } });
+  await log.flush(1000);
+  rmdirSync(`${path}.old`);
+  log.info("test", "numbered", { with: { n: 21 } });
+  await log.flush(1000);
+  const numbers = (await kept.records()).map((record) => record.with);
+  const written = numbers.length - 2;
+  expect(written).toBeGreaterThan(1);
+  expect(numbers.at(-2)).toEqual({ count: 20 - written });
+  expect(numbers.at(-1)).toEqual({ n: 21 });
+});
+
+test("an error whose stack fails is recorded all the same", async () => {
+  const error = Object.defineProperty(new Error("odd"), "stack", {
+    get: () => {
+      throw new Error("no stack");
+    },
+  });
+  const { id } = told(error);
+  await log.flush(1000);
+  expect(records.map(({ failure }) => failure!.id)).toEqual([id]);
+});
+
+test("nothing happens at the moment of recording", () => {
+  log.info("test", "numbered");
+  expect(records).toEqual([]);
+});
+
+test("an item is given up once, however many try", async () => {
+  const items = [{ id: "a", value: "a", since: 0, at: 0, tries: 2, failure: null, lost: false }];
+  const slot = memory(JSON.stringify({ version: 1, data: { items } }));
+  const outbox = await openOutbox(slot, { version: 1, parse: String, room: 1 });
+  const pass = () => deliver(outbox, { peer: "ada@example.com", within: 1000, lasts: 1000 }, async () => {});
+  await Promise.all([pass(), pass()]);
+  await log.flush(1000);
+  expect(records.map(({ from, says }) => [from, says])).toEqual([["delivery", "it was never delivered"]]);
+  expect(JSON.stringify(records.map(shared))).not.toContain("ada");
 });

@@ -49,10 +49,10 @@ function idOf(error: unknown, failure: Failure): string {
   const known = typeof error === "object" && error !== null ? named.get(error) : undefined;
   if (known !== undefined) return known;
   const id = failure.id ?? newID();
-  if (typeof error === "object" && error !== null) named.set(error, id);
   const details = { private: placeOf(error), failure: { ...failure.toJSON(), id } };
   const canPass = failure.kind === "timeout" || failure.kind === "unavailable";
   log[canPass ? "warning" : "error"]("service", "somebody was told less than this", details);
+  if (typeof error === "object" && error !== null) named.set(error, id);
   return id;
 }
 

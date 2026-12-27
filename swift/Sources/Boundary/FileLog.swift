@@ -98,6 +98,8 @@ private final class Pages: @unchecked Sendable {
         for one in [old, path] { try shorten(one) }
         file = open(path, O_RDWR | O_CREAT | O_APPEND | O_CLOEXEC, 0o600)
         guard file >= 0, fstat(file, &status) == 0 else { throw posix() }
+        // Both can be there already, and others could read them.
+        guard fchmod(file, 0o600) == 0, chmod(old, 0o600) == 0 || errno == ENOENT else { throw posix() }
         size = Int(status.st_size)
         var last: UInt8 = 0
         isTorn = size > 0 && (pread(file, &last, 1, off_t(size - 1)) != 1 || last != UInt8(ascii: "\n"))
@@ -106,8 +108,9 @@ private final class Pages: @unchecked Sendable {
     /// Keeps the end of a file from when the log was allowed to be larger.
     private func shorten(_ path: String) throws {
         let url = URL(filePath: path)
+        // One byte more, to see whether a line begins right there.
         guard let bytes = try FileSlot(url).read(), bytes.count > half else { return }
-        try replace(url, with: Data(bytes.suffix(half).drop { $0 != UInt8(ascii: "\n") }.dropFirst()))
+        try replace(url, with: Data(bytes.suffix(half + 1).drop { $0 != UInt8(ascii: "\n") }.dropFirst()))
     }
 
     /// Begins a new file, in place of the older half.
