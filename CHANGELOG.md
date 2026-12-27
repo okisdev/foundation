@@ -16,6 +16,7 @@
 - breaking: something that work needs is missing with a failure in place of a text
 - breaking: a service answers with `{ "failure": … }` in place of `{ "reason": … }`
 - breaking: swift: `about` takes the place of `isDenied` and `isBusy`
+- the result of a check takes a machine only when a part did not pass, or with `fresh: true`. everyone waits for one machine less, and the table of the times is in those runs
 
 ## 0.0.4
 

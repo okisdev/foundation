@@ -207,10 +207,13 @@ jobs:
       PARTS: "[${{ toJSON(matrix.part) }}]"
     steps: *steps
 
-  # The one check to require before a merge. A part that was skipped counts as passed there, and here it does not.
+  # The one check to require before a merge, where a job that was skipped counts as passed. So it takes a machine only
+  # when a part did not pass, which includes one that was skipped, or when everything was asked for, for the table.
   result:
     name: result
-    if: always()
+    if: >-
+      always() && (inputs.fresh || !(needs.first.result == 'success' && (inputs.then == '[]' ||
+      (needs.left.result == 'success' && (needs.left.outputs.parts == '[]' || needs.then.result == 'success')))))
     needs: [first, left, then]
     runs-on: ${{ fromJSON(inputs.machines)[fromJSON(inputs.first)[0].runner] || 'ubuntu-24.04' }}
     timeout-minutes: 5
