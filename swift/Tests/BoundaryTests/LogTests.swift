@@ -284,7 +284,8 @@ func full(_ one: Case<FullCase>) async throws {
         let paths = ["app.log", "app.log.old"].map { folder.appending(path: $0).path }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for path in paths {
-            FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o644])
+            try replace(URL(filePath: path), with: Data())
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path)
         }
         try await FileLog(folder.appending(path: "app.log"), size: 1000).write(Record(.info, "test", "numbered"))
         for path in paths {
