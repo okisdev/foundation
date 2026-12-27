@@ -4,24 +4,60 @@ import Testing
 @testable import Boundary
 
 struct ViewCase: Checked {
-    static let known: Set = ["start", "events", "expect", "reasonIncludes"]
-    let start: Shown<Int>
-    let events: [[String: Scalar]]
-    let expect: [String: Scalar]
-    let reasonIncludes: String?
+    static let known: Set = ["start", "events", "expect"]
+    static let parts: [String: any Checked.Type] = ["start": State.self, "events": Event.self, "expect": State.self]
+    let start: State
+    let events: [Event]
+    let expect: State
+
+    struct State: Checked {
+        static let known: Set = ["state", "until", "value", "failure", "code", "with"]
+        static let parts: [String: any Checked.Type] = ["failure": ExpectedFailure.self]
+        let state: String
+        let until: Int?
+        let value: Int?
+        let failure: ExpectedFailure?
+        let code: String?
+        let with: [String: JSON]?
+
+        func made() throws -> Shown<Int> {
+            switch state {
+            case "off": .off(Code(try #require(code), with ?? [:]))
+            case "loading": .loading(until: moment(try #require(until)))
+            case "ready": .ready(try #require(value))
+            case "stale": .stale(try #require(value), try #require(failure).made)
+            case "failed": .failed(try #require(failure).made)
+            default: throw UnknownField(name: state)
+            }
+        }
+    }
+
+    struct Event: Checked {
+        static let known: Set = ["load", "on", "value", "failure", "at", "off"]
+        static let parts: [String: any Checked.Type] = ["failure": ExpectedFailure.self, "off": Off.self]
+        let load: Int?
+        let on: Int?
+        let value: Int?
+        let failure: ExpectedFailure?
+        let at: Int?
+        let off: Off?
+    }
+
+    struct Off: Checked {
+        static let known: Set = ["code", "with"]
+        let code: String
+        let with: [String: JSON]?
+    }
 }
 
-enum Scalar: Decodable, Equatable, Sendable {
-    case number(Int)
-    case text(String)
+/// What the app of the view cases turns things off with.
+private enum Why: FailureCode {
+    case turnedOff
+    case tooOld(version: Int)
 
-    init(from decoder: any Decoder) throws {
-        let value = try decoder.singleValueContainer()
-        if let number = try? value.decode(Int.self) {
-            self = .number(number)
-        } else {
-            self = .text(try value.decode(String.self))
-        }
+    enum CodingKeys: String, CodingKey {
+        case turnedOff = "turned_off"
+        case tooOld = "too_old"
     }
 }
 
@@ -29,29 +65,46 @@ private func moment(_ time: Int) -> Date { Date(timeIntervalSince1970: Double(ti
 
 @Test(arguments: try cases("view", "view", ViewCase.self))
 func view(_ one: Case<ViewCase>) throws {
-    var shown = one.fields.start
+    var shown = try one.fields.start.made()
     for event in one.fields.events {
-        let (name, value) = try #require(event.first)
-        switch (name, value) {
-        case ("load", .number(let time)): shown.load(until: moment(time))
-        case ("on", .number(let time)): shown.turnOn(until: moment(time))
-        case ("value", .number(let value)): shown.settle(.success(value))
-        case ("failure", .text(let reason)): shown.settle(.failure(Failure(.unavailable, reason)))
-        case ("denied", .text(let reason)): shown.settle(.failure(Failure(.refused, reason, isDenied: true)))
-        case ("at", .number(let time)): shown.pass(to: moment(time))
-        case ("off", .text(let reason)): shown.turnOff(reason)
-        default: Issue.record("nobody knows the event \(name)")
-        }
+        if let time = event.load { shown.load(until: moment(time)) }
+        if let time = event.on { shown.turnOn(until: moment(time)) }
+        if let value = event.value { shown.settle(.success(value)) }
+        if let failure = event.failure { shown.settle(.failure(failure.made)) }
+        if let time = event.at { shown.pass(to: moment(time)) }
+        if let off = event.off { shown.turnOff(try #require(Code(off.code, off.with ?? [:]).read(as: Why.self))) }
     }
-    var actual = try JSONDecoder().decode([String: Scalar].self, from: JSONEncoder().encode(shown))
-    if let part = one.fields.reasonIncludes {
-        guard case .text(let reason)? = actual.removeValue(forKey: "reason") else {
-            Issue.record("there is no reason")
-            return
-        }
-        #expect(reason.contains(part))
+    // Another program shows the same.
+    #expect(try JSON(shown).decode(Shown<Int>.self) == shown)
+    let expected = one.fields.expect
+    switch (shown, try expected.made()) {
+    case (.stale(let value, let failure), .stale(let wanted, _)):
+        #expect(value == wanted)
+        expect(failure, expected.failure)
+    case (.failed(let failure), .failed): expect(failure, expected.failure)
+    case (let shown, let wanted): #expect(shown == wanted)
     }
-    #expect(actual == one.fields.expect)
+}
+
+@Test func `a view reads the same in every language`() throws {
+    for (shown, json) in [
+        (Shown<Int>.off(Code(Why.tooOld(version: 14))), #"{"state":"off","code":"too_old","with":{"version":14}}"#),
+        (.off(Code(Why.turnedOff)), #"{"state":"off","code":"turned_off"}"#),
+        (
+            .stale(1, Failure(.timeout, "a")),
+            #"{"state":"stale","value":1,"failure":{"kind":"timeout","peer":"","reason":"a","attempts":0}}"#
+        ),
+        (
+            .failed(Failure(.refused, "a", about: .denied)),
+            #"{"state":"failed","failure":{"kind":"refused","peer":"","reason":"a","attempts":0,"about":"denied"}}"#
+        ),
+    ] {
+        #expect(try JSON(shown) == JSON(reading: Data(json.utf8)))
+        #expect(try JSONDecoder().decode(Shown<Int>.self, from: Data(json.utf8)) == shown)
+    }
+    #expect(throws: DecodingError.self) {
+        try JSONDecoder().decode(Shown<Int>.self, from: Data(#"{"state":"off"}"#.utf8))
+    }
 }
 
 struct LatestCase: Checked {

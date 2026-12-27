@@ -32,18 +32,28 @@ struct WorkerCase: Checked {
     }
 
     struct Missing: Checked {
-        static let known: Set = ["from", "to", "reason"]
+        static let known: Set = ["from", "to", "failure"]
+        static let parts: [String: any Checked.Type] = ["failure": ExpectedFailure.self]
         let from: Int
         let to: Int?
-        let reason: String
+        let failure: ExpectedFailure
     }
 
     struct Expect: Checked {
         static let known: Set = ["status", "runs", "ended", "alive"]
-        let status: Worker.Status?
+        static let parts: [String: any Checked.Type] = ["status": Status.self]
+        let status: Status?
         let runs: Int
         let ended: String?
         let alive: Bool?
+    }
+
+    struct Status: Checked {
+        static let known: Set = ["state", "restarts", "failure"]
+        static let parts: [String: any Checked.Type] = ["failure": ExpectedFailure.self]
+        let state: String
+        let restarts: Int?
+        let failure: ExpectedFailure?
     }
 }
 
@@ -69,25 +79,16 @@ private func perform(_ step: WorkerCase.Step, _ run: Worker.Run, _ clock: Simula
     if let reason = step.fail { throw Failure(.unavailable, reason) }
 }
 
-private func includes(_ actual: Worker.Status, _ expected: Worker.Status) -> Bool {
-    switch (actual, expected) {
-    case (.waiting(let a, let actual), .waiting(let b, let expected)),
-        (.failed(let a, let actual), .failed(let b, let expected)):
-        a == b && actual.contains(expected)
-    default: actual == expected
-    }
-}
-
 @Test(arguments: try cases("work", "worker", WorkerCase.self))
 func worker(_ one: Case<WorkerCase>) async throws {
     let given = one.fields
     try await Simulation.run { clock in
         let needs = (given.missing ?? []).map { missing in
             let need = Need()
-            if missing.from == 0 { need.isMissing(missing.reason) }
+            if missing.from == 0 { need.isMissing(missing.failure.made) }
             _ = Task(executorPreference: clock) {
                 try await clock.sleep(until: .milliseconds(missing.from))
-                need.isMissing(missing.reason)
+                need.isMissing(missing.failure.made)
                 guard let to = missing.to else { return }
                 try await clock.sleep(until: .milliseconds(to))
                 need.isThere()
@@ -117,7 +118,12 @@ func worker(_ one: Case<WorkerCase>) async throws {
             clock.freeze(.milliseconds(frozen[1] - frozen[0]))
         }
         try await clock.sleep(until: .milliseconds(given.at))
-        if let status = given.expect.status { #expect(includes(latest.value, status), "\(latest.value)") }
+        if let status = given.expect.status {
+            let actual = try JSON(latest.value)
+            #expect(actual["state"] == .string(status.state), "\(actual)")
+            #expect(actual["restarts"] == status.restarts.map { .integer(Int64($0)) }, "\(actual)")
+            expect(try actual["failure"]?.decode(Failure.self), status.failure)
+        }
         #expect(runs.value == given.expect.runs)
         if let expected = given.expect.alive { #expect((alive.value > 0) == expected) }
         withExtendedLifetime(worker) {}
@@ -144,8 +150,8 @@ final class Counter: Sendable {
         try await clock.sleep(.milliseconds(40))
         return worker.status
     }
-    guard case .waiting(restarts: 0, let reason) = status else { return #expect(Bool(false), "\(status)") }
-    #expect(!reason.isEmpty)
+    guard case .waiting(restarts: 0, let failure) = status else { return #expect(Bool(false), "\(status)") }
+    #expect(failure.kind == .unavailable && !failure.reason.isEmpty)
 }
 
 @Test func `a run that ignores everything is left behind, and nothing it does counts`() async throws {
@@ -194,8 +200,8 @@ final class Counter: Sendable {
             }
         }
         try await clock.sleep(.milliseconds(500))
-        #expect(worker.status == .failed(restarts: 0, reason: "no route to host"))
-        need.isMissing("no network")
+        #expect(worker.status == .failed(restarts: 0, Failure(.unavailable, "no route to host")))
+        need.isMissing(Failure(.unavailable, "no network"))
         need.isThere()
         try await clock.sleep(.milliseconds(500))
         #expect(worker.status == .running(restarts: 0))
@@ -204,16 +210,16 @@ final class Counter: Sendable {
 }
 
 @Test func `a status reads the same in every language`() throws {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = .sortedKeys
+    let failure = Failure(.timeout, "a")
+    let written = #"{"kind":"timeout","peer":"","reason":"a","attempts":0}"#
     for (status, json) in [
         (Worker.Status.running(restarts: 0), #"{"restarts":0,"state":"running"}"#),
-        (.waiting(restarts: 1, reason: "a"), #"{"reason":"a","restarts":1,"state":"waiting"}"#),
-        (.failed(restarts: 5, reason: "a"), #"{"reason":"a","restarts":5,"state":"failed"}"#),
-        (.resting(reason: "a"), #"{"reason":"a","state":"resting"}"#), (.done, #"{"state":"done"}"#),
+        (.waiting(restarts: 1, failure), #"{"failure":\#(written),"restarts":1,"state":"waiting"}"#),
+        (.failed(restarts: 5, failure), #"{"failure":\#(written),"restarts":5,"state":"failed"}"#),
+        (.resting(failure), #"{"failure":\#(written),"state":"resting"}"#), (.done, #"{"state":"done"}"#),
         (.stopped, #"{"state":"stopped"}"#),
     ] {
-        #expect(String(decoding: try encoder.encode(status), as: UTF8.self) == json)
+        #expect(try JSON(status) == JSON(reading: Data(json.utf8)))
         #expect(try JSONDecoder().decode(Worker.Status.self, from: Data(json.utf8)) == status)
     }
 }
@@ -332,13 +338,13 @@ import UIKit
 @MainActor
 @Test func `an app in the background is missing, and one that is only covered is not`() {
     let need = Need.foreground()
-    #expect(need.reason == nil)
+    #expect(need.failure == nil)
     let center = NotificationCenter.default
     center.post(name: UIApplication.willResignActiveNotification, object: nil)
-    #expect(need.reason == nil)
+    #expect(need.failure == nil)
     center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
-    #expect(need.reason == "the app is in the background")
+    #expect(need.failure?.code?.name == "in_background")
     center.post(name: UIApplication.willEnterForegroundNotification, object: nil)
-    #expect(need.reason == nil)
+    #expect(need.failure == nil)
 }
 #endif

@@ -34,7 +34,7 @@ case "talk":
                 try? FileHandle.standardError.write(contentsOf: Data("no memory left".utf8))
                 exit(3)
             }
-            if question == "secret" { throw Failure(.refused, "only the owner may ask this", isDenied: true) }
+            if question == "secret" { throw Failure(.refused, "only the owner may ask this", about: .denied) }
             return ["heard": question]
         }, news: nil)
     try await link.tell("ready", within: .seconds(60))

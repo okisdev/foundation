@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
+  type About,
   Failure,
   type Kind,
   type Link,
@@ -51,7 +52,7 @@ interface LinkCase {
   catchUp?: string;
   answers?: {
     with?: unknown;
-    failure?: { kind: Kind; reason: string; denied?: boolean };
+    failure?: { kind: Kind; reason: string; about?: About };
     crash?: string;
     after?: number;
   };
@@ -169,8 +170,8 @@ describe("on a virtual clock", () => {
             await wait(answers.after ?? 0);
             if (answers.crash) throw new Error(answers.crash);
             if (answers.failure) {
-              const { kind, reason, denied } = answers.failure;
-              throw new Failure(kind, reason, { about: denied ? "denied" : undefined });
+              const { kind, reason, about } = answers.failure;
+              throw new Failure(kind, reason, { about });
             }
             return answers.with;
           }

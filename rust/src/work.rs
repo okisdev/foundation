@@ -51,19 +51,19 @@ pub enum Status {
         /// Restarts in a row so far.
         restarts: u32,
         /// Why the last run ended.
-        reason: String,
+        failure: Failure,
     },
     /// It failed too often and nobody is trying any more.
     Failed {
         /// Restarts in a row before giving up.
         restarts: u32,
         /// Why the last run ended.
-        reason: String,
+        failure: Failure,
     },
     /// Something it needs is missing. It starts again when that is back.
     Resting {
         /// What is missing.
-        reason: String,
+        failure: Failure,
     },
     /// It finished what it had to do.
     Done,
@@ -109,8 +109,8 @@ pub struct Presence(watch::Sender<Gap>);
 
 #[derive(Clone, Debug, Default)]
 struct Gap {
-    /// Why it is missing now.
-    reason: Option<String>,
+    /// What a person hears while it is missing.
+    failure: Option<Failure>,
     /// How often it went missing. A gap can be over before anyone looks.
     count: u64,
 }
@@ -119,14 +119,14 @@ struct Gap {
 ///
 /// ```
 /// # use std::time::Duration;
-/// # use foundation::{Work, work::need};
+/// # use foundation::{Failure, Work, work::need};
 /// # #[tokio::main(flavor = "current_thread")] async fn main() {
 /// let (network, online) = need();
 /// let worker = Work::new(Duration::from_secs(60)).needs(online).start(|run| async move {
 ///     run.stopping().await;
 ///     Ok(())
 /// });
-/// network.missing("no network");
+/// network.missing(Failure::unavailable("no network"));
 /// network.there();
 /// # drop(worker);
 /// # }
@@ -137,22 +137,22 @@ pub fn need() -> (Presence, Need) {
 }
 
 impl Presence {
-    /// It is missing, for this reason.
-    pub fn missing(&self, reason: impl Into<String>) {
-        let reason = Some(reason.into());
+    /// It is missing. A person hears this failure meanwhile, so give it a code. Those of the standard are `no_network` and `in_background`.
+    pub fn missing(&self, failure: Failure) {
+        let failure = Some(failure);
         self.0.send_if_modified(|gap| {
-            let news = gap.reason != reason;
-            if news && gap.reason.is_none() {
+            let news = gap.failure != failure;
+            if news && gap.failure.is_none() {
                 gap.count += 1;
             }
-            gap.reason = reason;
+            gap.failure = failure;
             news
         });
     }
 
     /// It is there.
     pub fn there(&self) {
-        self.0.send_if_modified(|gap| gap.reason.take().is_some());
+        self.0.send_if_modified(|gap| gap.failure.take().is_some());
     }
 }
 
@@ -292,11 +292,11 @@ async fn reached(stopping: &mut watch::Receiver<Stop>, stop: Stop) {
 struct Needs(Vec<Need>);
 
 impl Needs {
-    /// The reason of the first thing that is missing.
-    fn missing(&self) -> Option<String> {
+    /// The failure of the first thing that is missing.
+    fn missing(&self) -> Option<Failure> {
         self.0
             .iter()
-            .find_map(|need| need.0.borrow().reason.clone())
+            .find_map(|need| need.0.borrow().failure.clone())
     }
 
     /// How often anything went missing so far.
@@ -312,8 +312,8 @@ impl Needs {
     }
 
     /// Waits until something else is missing than this, or nothing.
-    async fn other_than(&mut self, reason: &str) {
-        while self.missing().as_deref() == Some(reason) {
+    async fn other_than(&mut self, failure: &Failure) {
+        while self.missing().as_ref() == Some(failure) {
             self.changed().await;
         }
     }
@@ -363,9 +363,9 @@ async fn supervise<F, R>(
     loop {
         // Counted first, so that a gap that begins right after this is not missed.
         let gaps = needs.gaps();
-        if let Some(reason) = needs.missing() {
+        if let Some(failure) = needs.missing() {
             status.send_replace(Status::Resting {
-                reason: reason.clone(),
+                failure: failure.clone(),
             });
             tokio::select! {
                 biased;
@@ -373,7 +373,7 @@ async fn supervise<F, R>(
                     status.send_replace(Status::Stopped);
                     return;
                 }
-                () = needs.other_than(&reason) => {}
+                () = needs.other_than(&failure) => {}
             }
             (restarts, waits) = (0, 0);
             continue;
@@ -392,9 +392,9 @@ async fn supervise<F, R>(
                 let gap = needs.gap_after(gaps);
                 one_run(body, quiet, life, ask, &mut stopping, gap).await
             }
-            Err(panic) => End::Failed(words(panic.as_ref())),
+            Err(panic) => End::Failed(Failure::broken(words(panic.as_ref()))),
         };
-        let reason = match end {
+        let failure = match end {
             End::Stopped => {
                 status.send_replace(Status::Stopped);
                 return;
@@ -407,7 +407,7 @@ async fn supervise<F, R>(
                 (restarts, waits) = (0, 0);
                 continue;
             }
-            End::Failed(reason) => reason,
+            End::Failed(failure) => failure,
         };
         let lasted = signs.borrow().duration_since(started);
         if lasted >= STEADY {
@@ -418,9 +418,9 @@ async fn supervise<F, R>(
         }
         let gave_up = restarts >= most;
         status.send_replace(if gave_up {
-            Status::Failed { restarts, reason }
+            Status::Failed { restarts, failure }
         } else {
-            Status::Waiting { restarts, reason }
+            Status::Waiting { restarts, failure }
         });
         restarts += 1;
         waits += 1;
@@ -448,7 +448,7 @@ async fn supervise<F, R>(
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum End {
     Done,
-    Failed(String),
+    Failed(Failure),
     /// Its owner stopped it.
     Stopped,
     /// Something it needs went missing.
@@ -504,7 +504,8 @@ async fn one_run(
                 }
                 let end = (*life.borrow()).max(counted) + quiet;
                 if now >= end {
-                    break End::Failed(format!("no sign of life for {} ms", quiet.as_millis()));
+                    let reason = format!("no sign of life for {} ms", quiet.as_millis());
+                    break End::Failed(Failure::new(Kind::Timeout, reason));
                 }
                 due = end.min(now + pause);
             }
@@ -518,11 +519,11 @@ async fn one_run(
 fn end_of(ended: Result<Result<(), Failure>, JoinError>) -> End {
     match ended {
         Ok(Ok(())) => End::Done,
-        Ok(Err(failure)) => End::Failed(failure.to_string()),
-        Err(error) => End::Failed(match error.try_into_panic() {
+        Ok(Err(failure)) => End::Failed(failure),
+        Err(error) => End::Failed(Failure::broken(match error.try_into_panic() {
             Ok(panic) => words(panic.as_ref()),
             Err(error) => error.to_string(),
-        }),
+        })),
     }
 }
 

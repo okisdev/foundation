@@ -119,7 +119,7 @@ public func deliver<Place: Shelf>(
                 if error.kind == .refused || error.kind == .tooLarge || parcel.due > end {
                     parcel.lose(error)
                 } else {
-                    parcel.failure = error.plain
+                    parcel.failure = error.stored
                 }
                 _ = try await shelf.save(parcel, ifTries: parcel.tries)
                 continue
@@ -134,7 +134,7 @@ public func deliver<Place: Shelf>(
 extension Parcel {
     fileprivate mutating func lose(_ failure: Failure) {
         (isLost, isUnderWay) = (true, false)
-        self.failure = failure.plain
+        self.failure = failure.stored
     }
 
     /// Lets a parcel that was given up wait again, with its full time.
@@ -142,11 +142,6 @@ extension Parcel {
         (since, due) = (Time.date, Time.date)
         (tries, isUnderWay, failure, isLost) = (0, false, nil, false)
     }
-}
-
-extension Failure {
-    /// Without what is not stored.
-    fileprivate var plain: Failure { Failure(kind, reason).by(peer, attempts: attempts) }
 }
 
 /// Parcels in one place, for an app without a database.

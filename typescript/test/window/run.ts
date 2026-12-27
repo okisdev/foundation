@@ -8,7 +8,7 @@ import { program } from "@okisdev/foundation/node";
 
 const electron: string = createRequire(import.meta.url)("electron");
 const data = await mkdtemp(join(tmpdir(), "foundation-window-"));
-const args = ["build/window/drive.mjs", "--hidden", `--user-data-dir=${data}`];
+const args = ["build/window/drive.mjs", "--hidden", "--lang=en", `--user-data-dir=${data}`];
 // The sandbox of Chromium needs rights that a container or a runner does not give.
 if (process.platform === "linux") args.push("--no-sandbox");
 const hidden = process.platform === "linux" && !process.env["DISPLAY"];

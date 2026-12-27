@@ -10,8 +10,38 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { call, Failure, openStore, request, type View, view, work, type World } from "@okisdev/foundation";
+import {
+  call,
+  codes,
+  Failure,
+  type FailureData,
+  meaning,
+  openStore,
+  request,
+  type View,
+  view,
+  work,
+  type World,
+} from "@okisdev/foundation";
 import { fileSlot } from "@okisdev/foundation/node";
+import { told } from "@okisdev/foundation/service";
+
+/** What the service tells people. Its clients know the same codes, and have the words in each language. */
+const known = codes({ in_the_way: { name: "text" } });
+
+function words(failure: FailureData): string {
+  return meaning(failure, known, {
+    codes: { in_the_way: ({ name }) => `Something else is called ${name}. Move it away.` },
+    denied: () => "Sign in to see the folders.",
+    busy: () => "That was too often. Wait a moment.",
+    timeout: () => "It took too long. Try again.",
+    unavailable: () => "The service cannot be reached.",
+    refused: () => "The service cannot do that.",
+    too_large: () => "That is too much at once.",
+    broken: () => "Something is wrong with the service.",
+    cancelled: () => "It was cancelled.",
+  });
+}
 
 interface Wanted {
   folders: string[];
@@ -38,13 +68,20 @@ const folders: World<true> = {
     const entries = await readdir(home, { withFileTypes: true });
     return new Map(entries.filter((one) => one.isDirectory()).map(({ name }) => [name, true as const]));
   },
-  apply: (name) => mkdir(join(home, name)).then(() => {}),
+  apply: async (name) => {
+    try {
+      await mkdir(join(home, name));
+    } catch (error) {
+      const { kind, reason } = Failure.from(error);
+      throw new Failure(kind, reason, known.in_the_way({ name }));
+    }
+  },
   remove: (name) => rmdir(join(home, name)),
 };
 
 await (await openStore(slot, FORMAT)).set({ folders: ["music", "photos"] });
 
-let shown: View<string[]> = view.on(view.off("not started"), Date.now() + 5000);
+let shown: View<string[]> = { state: "loading", until: Date.now() + 5000 };
 
 /** Makes the stored wish true, again and again, and says what came of it. */
 const keeper = work({ quiet: 5000 }, async ({ signal, alive }) => {
@@ -57,7 +94,8 @@ const keeper = work({ quiet: 5000 }, async ({ signal, alive }) => {
       if (failure) throw failure;
       shown = view.settle(shown, { value: store.value.folders });
     } catch (error) {
-      shown = view.settle(shown, { failure: Failure.from(error) });
+      // This view leaves the service, so nothing goes with it that is not for others.
+      shown = view.settle(shown, { failure: told(error) });
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
@@ -80,11 +118,11 @@ try {
 
   console.log(
     view.match(answer, {
-      off: ({ reason }) => `off: ${reason}`,
+      off: ({ code }) => `off: ${code}`,
       loading: () => "loading",
       ready: ({ value }) => `ready: ${value.join(", ")}`,
-      stale: ({ value, reason }) => `${value.join(", ")} (old: ${reason})`,
-      failed: ({ reason }) => `failed: ${reason}`,
+      stale: ({ value, failure }) => `${value.join(", ")} (old: ${words(failure)})`,
+      failed: ({ failure }) => `failed: ${words(failure)}`,
     }),
   );
   if (answer.state !== "ready") process.exitCode = 1;

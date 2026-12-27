@@ -20,7 +20,7 @@ test("a page knows whether there is a network", () => {
   expect(need.missing()).toBeUndefined();
   navigator.onLine = false;
   browser.dispatchEvent(new Event("offline"));
-  expect(need.missing()).toBe("no network");
+  expect(need.missing()).toMatchObject({ code: "no_network" });
   navigator.onLine = true;
   browser.dispatchEvent(new Event("online"));
   expect([need.missing(), listener.mock.calls.length]).toEqual([undefined, 2]);
@@ -35,7 +35,10 @@ test("a page knows whether someone can see it", () => {
   const unsubscribe = need.subscribe(listener);
   page.visibilityState = "hidden";
   page.dispatchEvent(new Event("visibilitychange"));
-  expect([need.missing(), listener.mock.calls.length]).toEqual(["the page is in the background", 1]);
+  expect([need.missing(), listener.mock.calls.length]).toEqual([
+    expect.objectContaining({ code: "in_background" }),
+    1,
+  ]);
   unsubscribe();
   page.dispatchEvent(new Event("visibilitychange"));
   expect(listener).toHaveBeenCalledOnce();

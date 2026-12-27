@@ -5,7 +5,7 @@
  *
  * @module
  */
-import { type Need, need } from "../need.ts";
+import { inBackground, type Need, need, NO_NETWORK } from "../need.ts";
 
 interface Subscription {
   remove(): void;
@@ -24,7 +24,7 @@ export interface AppStates {
  */
 export function foreground(app: AppStates): Need {
   return need(
-    "the app is in the background",
+    inBackground("the app is in the background"),
     () => app.currentState !== "background",
     (listener) => {
       const subscription = app.addEventListener("change", listener);
@@ -58,7 +58,7 @@ export function network(networks: Networks): Need {
     () => {},
   );
   return need(
-    "no network",
+    NO_NETWORK,
     () => connected !== false,
     (listener) => {
       listeners.add(listener);

@@ -6,6 +6,7 @@ A call without a deadline hangs. A task that dies in the background stays dead. 
 
 | Boundary | What it decides | Rust | TypeScript | Swift |
 | --- | --- | --- | --- | --- |
+| [Failure](standard/failure.md) | What went wrong, what a person hears about it, and what the one who repairs it | `Failure`, `codes!`, `Meaning` | `Failure`, `codes`, `meaning` | `Failure`, `FailureCode`, `Meaning` |
 | [Call](standard/call.md) | How long to wait, what to try again, how much to read | `Call`, `Program`, `call::lines`, `call::download` | `call`, `request`, `requestLines`, `download`, `program`, `follow` | `call`, `request`, `requestLines`, `download`, `Program` |
 | [Work](standard/work.md) | Who notices that it died or hangs, what then, and what it cannot run without | `Work`, `work::queue` | `work`, `need`, `Queue` | `work`, `Need`, `Queue` |
 | [State](standard/state.md) | What is true after a crash or an update | `Store`, `replace`, `bring_forward` | `openStore`, `replace`, `bringForward` | `Store`, `replace`, `bringForward` |
@@ -90,6 +91,10 @@ That is the copy that comes with the package, so it always has the version of th
 ```yml
 parent_config: https://raw.githubusercontent.com/okisdev/foundation/v0.0.4/swift/swiftlint.yml
 ```
+
+### What a person reads
+
+A failure has a `reason` for the one who repairs the program, and a [code](standard/failure.md) for the person in front of it. Declare the codes of the app in one place that its service and its clients share, and let one function in each client find the words with `meaning`, in the string catalog or the message files that the app has already. It does not compile when it misses a code or a kind.
 
 How an app looks is not decided here. A design system answers that, and shows a `View` with its own components.
 

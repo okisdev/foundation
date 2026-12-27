@@ -636,12 +636,12 @@ describe("request", () => {
   });
 
   test.each([
-    ["wordy", "refused", "400 Bad Request: no such field"],
-    ["cut", "unavailable", "503 Service Unavailable: restarting"],
-    ["hanging", "refused", "403 Forbidden: not yours"],
-  ])("a refusal whose body is %s keeps its status and its words", async (path, kind, reason) => {
+    ["wordy", { kind: "refused", reason: "400 Bad Request: no such field" }],
+    ["cut", { kind: "unavailable", reason: "503 Service Unavailable: restarting" }],
+    ["hanging", { kind: "refused", reason: "403 Forbidden: not yours", about: "denied" }],
+  ] as const)("a refusal whose body is %s keeps its status and its words", async (path, expected) => {
     const { error } = await outcome(request(`${url}/${path}`, { within: 1000, limit: 1000 }));
-    expectFailure(error, { kind: kind as Kind, reason });
+    expectFailure(error, expected);
   });
 
   test("a refusal that never stops talking is cut off", async () => {

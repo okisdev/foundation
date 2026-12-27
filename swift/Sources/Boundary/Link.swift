@@ -204,7 +204,7 @@ private final class Core: Sendable {
                 try await catchUp()
             } catch {
                 let failure = Failure(error)
-                return end(Failure(failure.kind, "it could not catch up: \(failure)"))
+                return end(failure.because("it could not catch up: \(failure)"))
             }
             caughtUp.settle(nil)
             await hear()
@@ -455,7 +455,7 @@ private final class Core: Sendable {
             if let answer = fields["answer"] { return settle(id, .success(answer)) }
             if let failure = fields["failure"] {
                 guard let failure = try? failure.decode(Failure.self) else { return end(Self.nonsense) }
-                return settle(id, .failure(fields["denied"] == true ? failure.denied : failure))
+                return settle(id, .failure(failure))
             }
             if fields["cancel"] == true { return withdrawn(id) }
         }
@@ -581,8 +581,6 @@ private final class Core: Sendable {
     }
 
     private static func refusal(_ id: Int64, _ failure: Failure) -> JSON {
-        var message: [String: JSON] = ["id": .integer(id), "failure": (try? JSON(failure)) ?? .null]
-        if failure.isDenied { message["denied"] = true }
-        return .object(message)
+        ["id": .integer(id), "failure": (try? JSON(failure)) ?? .null]
     }
 }

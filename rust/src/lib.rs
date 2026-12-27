@@ -2,6 +2,7 @@
 //!
 //! | Boundary | Start here |
 //! | --- | --- |
+//! | Failure | [`Failure`], and [`codes!`] for what a person hears |
 //! | Call | [`Call`], and [`Program`] for a child process |
 //! | Work | [`Work`], and [`work::queue`] between two pieces of it |
 //! | Link | [`Link`], with a [`link::Side`] of the app |
@@ -20,6 +21,7 @@
 mod backoff;
 #[cfg(feature = "async")]
 pub mod call;
+mod code;
 #[cfg(feature = "async")]
 pub mod delivery;
 #[cfg(feature = "download")]
@@ -43,9 +45,10 @@ pub mod work;
 
 #[cfg(feature = "async")]
 pub use call::Call;
+pub use code::{Code, CodeValue, Codes, InCode};
 #[cfg(feature = "async")]
 pub use delivery::Outbox;
-pub use failure::{Failure, Kind};
+pub use failure::{About, Failure, Kind, Meaning};
 pub use identity::Identity;
 #[cfg(feature = "async")]
 pub use link::Link;

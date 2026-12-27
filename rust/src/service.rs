@@ -402,34 +402,34 @@ impl Deeds for DeedsHere {
 pub struct Told {
     /// The status of the answer.
     pub status: u16,
-    /// What to say about it, when it is the business of whoever asked.
-    pub reason: Option<String>,
+    /// What to say about it, see [`Failure::told`]. Without anything to tell, its reason is empty.
+    pub failure: Failure,
     /// The seconds for `Retry-After`.
     pub retry_after: Option<u64>,
 }
 
-/// Turns a failure into an answer over HTTP.
+/// Turns a failure into an answer over HTTP, whose body is `{ "failure": … }`.
 ///
 /// One that names a peer is the failure of that peer, and not of the request. An error of the system is not either, so its words stay here.
 pub fn told(failure: &Failure) -> Told {
     let is_ours = failure.peer.is_empty();
-    let (status, is_told) = match failure.kind {
-        Kind::Timeout if is_ours => (408, true),
-        Kind::Timeout => (504, false),
-        Kind::Unavailable if is_ours && failure.is_busy() => (429, true),
-        Kind::Unavailable => (503, false),
-        _ if !is_ours => (502, false),
-        Kind::Refused | Kind::TooLarge if failure.is_raw() => (500, false),
-        Kind::Refused if failure.is_denied() => (403, true),
-        Kind::Refused => (400, true),
-        Kind::TooLarge => (413, true),
-        Kind::Broken => (500, false),
-        Kind::Cancelled => (499, false),
+    let status = match failure.kind {
+        Kind::Cancelled => 499,
+        Kind::Timeout if is_ours => 408,
+        Kind::Timeout => 504,
+        Kind::Unavailable if is_ours && failure.is_busy() => 429,
+        Kind::Unavailable => 503,
+        _ if !is_ours => 502,
+        _ if failure.is_raw() => 500,
+        Kind::Refused if failure.is_denied() => 403,
+        Kind::Refused => 400,
+        Kind::TooLarge => 413,
+        Kind::Broken => 500,
     };
     let wait = failure.named_wait().filter(|_| is_ours);
     Told {
         status,
-        reason: is_told.then(|| failure.reason.clone()),
+        failure: failure.told(),
         retry_after: wait.map(|wait| {
             wait.as_secs()
                 .saturating_add(u64::from(wait.subsec_nanos() > 0))

@@ -6,6 +6,7 @@
 )]
 
 mod call;
+mod failure;
 mod identity;
 mod link;
 mod login;
@@ -17,8 +18,9 @@ mod work;
 
 use support::{Expected, Report, cases, file};
 
-const RUNNERS: [&str; 10] = [
+const RUNNERS: [&str; 11] = [
     include_str!("call.rs"),
+    include_str!("failure.rs"),
     include_str!("identity.rs"),
     include_str!("link.rs"),
     include_str!("login.rs"),
@@ -33,7 +35,11 @@ const RUNNERS: [&str; 10] = [
 ];
 
 /// The groups that this crate cannot run, with the reason.
-const UNSUPPORTED: [(&str, &str); 3] = [
+const UNSUPPORTED: [(&str, &str); 4] = [
+    (
+        "failure.answer",
+        "the crate has no HTTP client, so the one of the app reads the answer",
+    ),
     (
         "call.redirect",
         "the crate has no HTTP client, so the one of the app is told what to do with a redirect",
@@ -51,7 +57,8 @@ const UNSUPPORTED: [(&str, &str); 3] = [
 #[test]
 fn every_group_of_the_standard_is_run() {
     let boundaries = [
-        "call", "delivery", "identity", "link", "login", "service", "state", "view", "work",
+        "call", "delivery", "failure", "identity", "link", "login", "service", "state", "view",
+        "work",
     ];
     for boundary in boundaries {
         for group in file(boundary).keys() {

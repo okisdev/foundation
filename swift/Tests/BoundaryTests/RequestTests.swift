@@ -208,12 +208,10 @@ func redirect(_ one: Case<RedirectCase>) async throws {
 
 @Test func `a refusal says whether the person may not see it, or asked too often`() async throws {
     let server = try await Server { path, _ in ([head("\(path.dropFirst()) No")], .zero, true) }
-    for (status, isDenied, isBusy) in [(401, true, false), (403, true, false), (404, false, false), (429, false, true)]
-    {
+    for (status, about) in [(401, Failure.About.denied), (403, .denied), (404, nil), (429, .busy)] {
         let failure = await outcome { try await request(server.url("/\(status)"), within: .seconds(60), limit: 9) }
             .failure
-        #expect(failure?.isDenied == isDenied)
-        #expect(failure?.isBusy == isBusy)
+        #expect(failure?.about == about)
     }
 }
 

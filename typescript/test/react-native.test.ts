@@ -41,7 +41,7 @@ test("work ends in the background and starts again in front of a person", async 
   expect(worker.status).toEqual({ state: "running", restarts: 0 });
   phone.turn("background");
   await vi.advanceTimersByTimeAsync(500);
-  expect(worker.status).toEqual({ state: "resting", reason: "the app is in the background" });
+  expect(worker.status).toMatchObject({ state: "resting", failure: { code: "in_background" } });
   phone.turn("active");
   await vi.advanceTimersByTimeAsync(500);
   expect(worker.status).toEqual({ state: "running", restarts: 0 });
@@ -56,7 +56,7 @@ test("work rests without a network and is there again with it", async () => {
   expect(worker.status).toEqual({ state: "running", restarts: 0 });
   phone.emit("network", { isConnected: false });
   await vi.advanceTimersByTimeAsync(500);
-  expect(worker.status).toEqual({ state: "resting", reason: "no network" });
+  expect(worker.status).toMatchObject({ state: "resting", failure: { code: "no_network" } });
   phone.emit("network", { isConnected: true });
   await vi.advanceTimersByTimeAsync(500);
   expect(worker.status).toEqual({ state: "running", restarts: 0 });
@@ -69,7 +69,7 @@ test("the first answer about the network does not undo a newer event", async () 
   const need = network(phone);
   phone.emit("network", { isConnected: false });
   await vi.advanceTimersByTimeAsync(200);
-  expect(need.missing()).toBe("no network");
+  expect(need.missing()).toMatchObject({ code: "no_network" });
 });
 
 test("a phone that starts without a network says so", async () => {
@@ -80,5 +80,8 @@ test("a phone that starts without a network says so", async () => {
   need.subscribe(listener);
   expect(need.missing()).toBeUndefined();
   await vi.advanceTimersByTimeAsync(0);
-  expect([need.missing(), listener.mock.calls.length]).toEqual(["no network", 1]);
+  expect([need.missing(), listener.mock.calls.length]).toEqual([
+    expect.objectContaining({ code: "no_network" }),
+    1,
+  ]);
 });

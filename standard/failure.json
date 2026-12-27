@@ -1,0 +1,36 @@
+{
+  "json": [
+    { "id": "json-plain", "rule": "failure.1", "says": "a failure without a code has four fields", "json": { "kind": "refused", "peer": "registry", "reason": "no such tag", "attempts": 1 }, "expect": { "kind": "refused", "peer": "registry", "reason": "no such tag", "attempts": 1 } },
+    { "id": "json-complete", "rule": "failure.2", "says": "everything about it arrives", "json": { "kind": "refused", "peer": "registry", "reason": "no such tag", "attempts": 1, "about": "denied", "code": "tag_missing", "with": { "tag": "latest", "known": 3 } }, "expect": { "kind": "refused", "peer": "registry", "reason": "no such tag", "attempts": 1, "about": "denied", "code": "tag_missing", "with": { "tag": "latest", "known": 3 } } },
+    { "id": "json-busy", "rule": "failure.2", "says": "that somebody asked too often arrives too", "json": { "kind": "unavailable", "peer": "registry", "reason": "no such tag", "attempts": 1, "about": "busy" }, "expect": { "kind": "unavailable", "peer": "registry", "reason": "no such tag", "attempts": 1, "about": "busy" } },
+    { "id": "json-no-values", "rule": "failure.3", "says": "a code without values has no empty ones", "json": { "kind": "refused", "peer": "registry", "reason": "no such tag", "attempts": 1, "code": "signed_out", "with": {} }, "expect": { "kind": "refused", "peer": "registry", "reason": "no such tag", "attempts": 1, "code": "signed_out" } },
+    { "id": "json-values-alone", "rule": "failure.3", "says": "values without a code mean nothing", "json": { "kind": "refused", "peer": "registry", "reason": "no such tag", "attempts": 1, "with": { "tag": "latest" } }, "expect": { "kind": "refused", "peer": "registry", "reason": "no such tag", "attempts": 1 } },
+    { "id": "json-newer-about", "rule": "failure.1", "says": "what a newer version says beside the four fields is left out", "json": { "kind": "refused", "peer": "registry", "reason": "no such tag", "attempts": 1, "about": "asleep", "more": true }, "expect": { "kind": "refused", "peer": "registry", "reason": "no such tag", "attempts": 1 } },
+    { "id": "json-newer-values", "rule": "failure.1", "says": "so are values that are neither a text nor a number", "json": { "kind": "refused", "peer": "registry", "reason": "no such tag", "attempts": 1, "code": "tag_missing", "with": { "tag": "latest", "all": ["a"] } }, "expect": { "kind": "refused", "peer": "registry", "reason": "no such tag", "attempts": 1, "code": "tag_missing", "with": { "tag": "latest" } } },
+    { "id": "json-code-no-text", "rule": "failure.1", "says": "and a code that is no text", "json": { "kind": "refused", "peer": "registry", "reason": "no such tag", "attempts": 1, "code": 7 }, "expect": { "kind": "refused", "peer": "registry", "reason": "no such tag", "attempts": 1 } },
+    { "id": "json-unknown-kind", "rule": "failure.1", "says": "a kind that nobody knows makes it no failure", "json": { "kind": "odd", "peer": "registry", "reason": "no such tag", "attempts": 1 }, "expect": null },
+    { "id": "json-no-reason", "rule": "failure.1", "says": "so does a field that is missing", "json": { "kind": "refused", "peer": "", "attempts": 0 }, "expect": null }
+  ],
+  "meaning": [
+    { "id": "meaning-code", "rule": "failure.3", "says": "a code that the app knows says the most", "failure": { "kind": "refused", "code": "folder_exists", "with": { "name": "music" } }, "expect": { "code": "folder_exists", "with": { "name": "music" } } },
+    { "id": "meaning-number", "rule": "failure.3", "says": "a value can be a number", "failure": { "kind": "refused", "code": "too_many", "with": { "count": 3 } }, "expect": { "code": "too_many", "with": { "count": 3 } } },
+    { "id": "meaning-no-values", "rule": "failure.3", "says": "a code can go without values", "failure": { "kind": "refused", "about": "denied", "code": "signed_out" }, "expect": { "code": "signed_out" } },
+    { "id": "meaning-unknown-code", "rule": "failure.3", "says": "a code of a newer version falls back to the kind", "failure": { "kind": "refused", "code": "folder_locked" }, "expect": { "kind": "refused" } },
+    { "id": "meaning-missing-value", "rule": "failure.3", "says": "so does one whose value is missing", "failure": { "kind": "refused", "code": "folder_exists" }, "expect": { "kind": "refused" } },
+    { "id": "meaning-wrong-value", "rule": "failure.3", "says": "and one whose value is something else", "failure": { "kind": "refused", "code": "too_many", "with": { "count": "three" } }, "expect": { "kind": "refused" } },
+    { "id": "meaning-denied", "rule": "failure.3", "says": "that a person may not do it says more than the kind", "failure": { "kind": "refused", "about": "denied", "code": "folder_locked" }, "expect": { "about": "denied" } },
+    { "id": "meaning-busy", "rule": "failure.3", "says": "so does that they asked too often", "failure": { "kind": "unavailable", "about": "busy" }, "expect": { "about": "busy" } },
+    { "id": "meaning-kind-timeout", "rule": "failure.1", "says": "without a code, timeout is what is known", "failure": { "kind": "timeout" }, "expect": { "kind": "timeout" } },
+    { "id": "meaning-kind-unavailable", "rule": "failure.1", "says": "without a code, unavailable is what is known", "failure": { "kind": "unavailable" }, "expect": { "kind": "unavailable" } },
+    { "id": "meaning-kind-too-large", "rule": "failure.1", "says": "without a code, too_large is what is known", "failure": { "kind": "too_large" }, "expect": { "kind": "too_large" } },
+    { "id": "meaning-kind-broken", "rule": "failure.1", "says": "without a code, broken is what is known", "failure": { "kind": "broken" }, "expect": { "kind": "broken" } },
+    { "id": "meaning-kind-cancelled", "rule": "failure.1", "says": "without a code, cancelled is what is known", "failure": { "kind": "cancelled" }, "expect": { "kind": "cancelled" } }
+  ],
+  "answer": [
+    { "id": "answer-code", "rule": "failure.2", "says": "the code of a service arrives at the one who asked", "status": 400, "body": { "failure": { "kind": "refused", "peer": "", "reason": "music is there already", "attempts": 0, "code": "folder_exists", "with": { "name": "music" } } }, "expect": { "kind": "refused", "reason": "music is there already", "code": "folder_exists", "with": { "name": "music" } } },
+    { "id": "answer-status-decides", "rule": "failure.2", "says": "the status says whether it can pass, whatever the words say", "status": 503, "body": { "failure": { "kind": "broken", "peer": "", "reason": "", "attempts": 0, "code": "maintenance" } }, "expect": { "kind": "unavailable", "reason": "503", "code": "maintenance" } },
+    { "id": "answer-denied", "rule": "failure.2", "says": "a person who was denied hears it", "status": 403, "body": { "failure": { "kind": "refused", "peer": "", "reason": "only the owner may do this", "attempts": 0 } }, "expect": { "kind": "refused", "reason": "only the owner may do this", "about": "denied" } },
+    { "id": "answer-busy", "rule": "failure.2", "says": "and so does one who asked too often", "status": 429, "body": {}, "expect": { "kind": "unavailable", "reason": "429", "about": "busy" } },
+    { "id": "answer-other", "rule": "failure.2", "says": "a service that answers in its own way is quoted", "status": 400, "body": { "error": "no name" }, "expect": { "kind": "refused", "reason": "no name" } }
+  ]
+}

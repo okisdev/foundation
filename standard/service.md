@@ -33,19 +33,22 @@ A sender that heard nothing sends again, and is right to do so. So it names each
 
 ### service.5 A failure says whose it is, and nothing more
 
-Whoever asks learns from the status whether to change the request or to come again. What went wrong inside is for the log.
+Whoever asks learns from the status whether to change the request or to come again, and from the [failure](failure.md) in the answer what to tell a person. What went wrong inside is for the log.
 
 | Failure | Status | The one who asked hears |
 | --- | --- | --- |
-| The request is `refused` | 400, or 403 when it was not allowed | the reason |
-| The request came too slowly, `timeout` | 408 | the reason |
-| The request is `too_large` | 413 | the reason |
-| `unavailable` | 503, or 429 when the caller asked too often | the reason for 429, and the wait when there is one |
-| `cancelled` | 499 | nothing |
-| `broken`, and any error that nobody made a failure for others to read, such as one of the system | 500, or 503 for `unavailable` | nothing |
-| Any failure of a peer that the service itself called | 504 for a `timeout`, 503 for `unavailable`, and 502 for the rest | nothing |
+| The request is `refused` | 400, or 403 when it was not allowed | the failure |
+| The request came too slowly, `timeout` | 408 | the failure |
+| The request is `too_large` | 413 | the failure |
+| `unavailable` | 503, or 429 when the caller asked too often | the failure for 429, otherwise the kind and the code, and the wait when there is one |
+| `cancelled` | 499 | the kind, and the code when it is no failure of a peer |
+| `broken` | 500 | the kind and the code |
+| Any error that nobody made a failure for others to read, such as one of the system | 503 for `unavailable`, and 500 for the rest | the kind, `unavailable` or `broken` |
+| Any other failure of a peer that the service itself called | 504 for a `timeout`, 503 for `unavailable`, and 502 for the rest | the kind, and `broken` for the rest |
 
-A failure that names a peer is the failure of that peer. The refusal that a service got from its own database is not the fault of the one who asked.
+Where only the kind is told, the reason is empty. A code is told because the service chose it for a person to hear. A failure that names a peer is the failure of that peer, and so is its code. The refusal that a service got from its own database is not the fault of the one who asked.
+
+A failure can also leave the service inside of a [view](view.md). It is cut down in the same way before the view takes it.
 
 ## Cases
 
@@ -88,6 +91,5 @@ A failure that names a peer is the failure of that peer. The refusal that a serv
 
 | Field | Meaning |
 | --- | --- |
-| `failure` | What happened: its `kind`, its `reason`, whether it was `denied`, whether it is a `raw` error that the program got from the system, the `peer` it names, and its `retryAfter`. |
-| `busy` | The caller asked too often. |
-| `expect` | The `status`, the `reason` that is told or `null`, and the `retryAfter` in seconds. |
+| `failure` | What happened, with whether it is a `raw` error that the program got from the system, the `peer` it names, and its `retryAfter`. |
+| `expect` | The `status`, the `failure` that is told, whose empty `reason` means that none is, and the `retryAfter` in seconds. |

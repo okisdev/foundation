@@ -32,7 +32,7 @@ A language neutral standard for the boundaries of an app, with one implementatio
 - When a call crosses to another process, the cases of `call.call` run through that crossing as well.
 - Make the wrong use impossible to write before documenting it: a required argument, a type that exists only after the check, an operation that can run only once.
 - Take the deadline, the size limit, and the longest silence as arguments without a default. Only the caller knows them.
-- The JSON of `Failure`, `Status`, and `View` is the same in every language. A change to it is a new minor version before 1.0 and a new major version after.
+- The JSON of `Failure`, `Status`, and `View` is the same in every language. A change to it is marked as breaking in CHANGELOG.md.
 - A raw call is allowed in the one function that wraps it, with the reason beside it.
 - A decision of a shared workflow belongs into a script with an `id`, where a case can reach it, and not into an `if`. The scripts run on the Bash 3.2 of macOS too.
 - Never try a script of the release outside `make ci`, because the real `npm` and `gh` would publish.
@@ -41,5 +41,6 @@ A language neutral standard for the boundaries of an app, with one implementatio
 
 ## Releasing
 
+- Until a release, changes wait in CHANGELOG.md under `Unreleased`, and the version stays. A version is always 0.0.Y, also after a breaking change.
 - One version covers the standard and every implementation. Raise it in `rust/Cargo.toml`, `typescript/package.json`, `README.md`, `CHANGELOG.md`, and the phone example together. Swift takes its version from the tag. `make consistency` compares them.
 - A pushed tag `v<version>` runs the check and the release, with the TypeScript package as its file. Rust uses the tag itself, and an app names the commit of the tag for the shared workflows.

@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { Failure, type Need, Queue, type Run, type Status, work } from "../src/index.ts";
+import { Failure, type FailureData, type Need, Queue, type Run, type Status, work } from "../src/index.ts";
 import {
   cases,
   type ExpectedFailure,
+  expectData,
   expectFailure,
   expectTook,
   only,
@@ -34,26 +35,33 @@ interface WorkerCase {
   stopWithin?: number;
   releaseAt?: number;
   at: number;
-  expect: { status?: Status; runs: number; ended?: string; alive?: boolean };
+  expect: {
+    status?: { state: string; restarts?: number; failure?: ExpectedFailure };
+    runs: number;
+    ended?: string;
+    alive?: boolean;
+  };
 }
 
 interface Missing {
   from: number;
   to?: number;
-  reason: string;
+  failure: ExpectedFailure & { reason: string };
 }
 
 /** Goes missing and comes back when the case says so. */
 function needOf(missing: Missing): Need {
-  only(missing, ["from", "to", "reason"]);
-  const { from, to, reason } = missing;
+  only(missing, ["from", "to", "failure"]);
+  const { from, to } = missing;
+  const { kind, reason, ...details } = missing.failure;
+  const failure = new Failure(kind, reason, details).toJSON();
   const listeners = new Set<() => void>();
-  let now = from === 0 ? reason : undefined;
-  const turn = (next?: string) => {
+  let now = from === 0 ? failure : undefined;
+  const turn = (next?: FailureData) => {
     now = next;
     for (const listener of listeners) listener();
   };
-  setTimeout(turn, from, reason);
+  setTimeout(turn, from, failure);
   if (to !== undefined) setTimeout(turn, to);
   return {
     missing: () => now,
@@ -124,9 +132,9 @@ cases<WorkerCase>(
     }
     const { status } = worker;
     if (expected.status) {
-      const { reason, ...rest } = { reason: undefined, ...expected.status };
+      const { failure, ...rest } = expected.status;
       expect(status).toMatchObject(rest);
-      if (reason) expect((status as { reason: string }).reason).toContain(reason);
+      if (failure) expectData((status as { failure: FailureData }).failure, failure);
     }
     expect(changes.at(-1) ?? status).toEqual(status);
     expect(started).toBe(expected.runs);
@@ -195,7 +203,7 @@ test("a listener that throws ends neither the supervision nor the program, and i
     throw mistake;
   });
   await vi.advanceTimersByTimeAsync(1000);
-  expect(worker.status).toEqual({ state: "failed", restarts: 1, reason: "no route" });
+  expect(worker.status).toMatchObject({ state: "failed", restarts: 1, failure: { reason: "no route" } });
   expect(new Set(reported.mock.calls.flat())).toEqual(new Set([mistake]));
   reported.mockRestore();
 });
@@ -323,7 +331,10 @@ test("a need that cannot say whether it is there counts as missing", async () =>
     },
   };
   const worker = work({ quiet: 1000, needs: [need] }, (run) => perform({}, run));
-  expect(worker.status).toEqual({ state: "resting", reason: "the radio does not answer" });
+  expect(worker.status).toMatchObject({
+    state: "resting",
+    failure: { reason: "the radio does not answer" },
+  });
   broken = false;
   for (const listener of listeners) listener();
   await vi.advanceTimersByTimeAsync(10);
@@ -335,7 +346,7 @@ test("a need that cannot say whether it is there counts as missing", async () =>
 test("a run that has to rest has cleaned up before the next one starts", async () => {
   let holding = 0;
   let most = 0;
-  const need = needOf({ from: 1000, to: 1100, reason: "no network" });
+  const need = needOf({ from: 1000, to: 1100, failure: { kind: "unavailable", reason: "no network" } });
   const worker = work({ quiet: 60_000, needs: [need] }, async ({ signal }) => {
     most = Math.max(most, ++holding);
     await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
@@ -350,7 +361,7 @@ test("a run that has to rest has cleaned up before the next one starts", async (
 });
 
 test("a run that is left behind lets go of what it needs", async () => {
-  const need = needOf({ from: 60_000, reason: "no network" });
+  const need = needOf({ from: 60_000, failure: { kind: "unavailable", reason: "no network" } });
   let listening = 0;
   const watched: Need = {
     missing: () => need.missing(),
@@ -387,7 +398,11 @@ test("a need that cannot be watched is a failure that everyone can see", async (
   };
   const worker = work({ quiet: 1000, needs: [good, bad] }, async () => {});
   await vi.advanceTimersByTimeAsync(10);
-  expect(worker.status).toEqual({ state: "failed", restarts: 0, reason: "addListener is not a function" });
+  expect(worker.status).toMatchObject({
+    state: "failed",
+    restarts: 0,
+    failure: { reason: "addListener is not a function" },
+  });
   expect(listening).toBe(0);
   expect(await onVirtualClock(worker.stop(100))).toBe("itself");
 });
@@ -400,7 +415,7 @@ test("a gap that is over at once ends the wait for the next try too", async () =
     for (const listener of listeners) listener();
   };
   const need: Need = {
-    missing: () => (there ? undefined : "no network"),
+    missing: () => (there ? undefined : new Failure("unavailable", "no network").toJSON()),
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);

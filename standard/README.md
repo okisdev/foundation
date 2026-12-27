@@ -4,6 +4,7 @@ Software breaks at its boundaries: where it calls something, runs something, sto
 
 | Boundary | The question it answers | Rules | Cases |
 | --- | --- | --- | --- |
+| Failure | Something went wrong. What does a person hear, and what the one who repairs it? | [failure.md](failure.md) | [failure.json](failure.json) |
 | Call | The other side is slow, silent, or says no. What happens? | [call.md](call.md) | [call.json](call.json) |
 | Work | Something running in the background stops or hangs. Who notices? | [work.md](work.md) | [work.json](work.json) |
 | State | The process dies halfway through a change. What is true afterwards? | [state.md](state.md) | [state.json](state.json) |
@@ -19,28 +20,7 @@ CI lies around the app and not in it. The shared workflows are its one implement
 
 ## One type per boundary
 
-Each implementation gives a boundary one type, and that type cannot be used without answering its question. A call cannot start without a deadline. Stored data cannot be opened without a version. A call site never invents its own answer, because that is how one of them ends up without any.
-
-## Failures
-
-A failure has the same shape everywhere, so that it can cross from a service to a client, or from one language to another, and keep its meaning.
-
-```json
-{ "kind": "refused", "peer": "registry", "reason": "tag latest does not exist", "attempts": 1 }
-```
-
-| Kind | Meaning | Can pass by itself |
-| --- | --- | --- |
-| `timeout` | The deadline came first. | No, the deadline is spent |
-| `unavailable` | The peer could not be reached, or said to come back later. | Yes |
-| `refused` | The peer answered, and the answer is no. | No |
-| `too_large` | The answer passed the size the caller allowed. | No |
-| `broken` | The answer arrived and makes no sense. | No |
-| `cancelled` | The caller stopped it. | No |
-
-`peer` names the other side in words a person knows. `reason` holds the peer's own words, cut at 2,000 characters. `attempts` counts how often the call was tried.
-
-Inside one program a failure also remembers a wait that the peer named, and two things that decide what happens next: that a person was `denied`, and that the caller was too `busy` asking. They are not part of the JSON.
+Each implementation gives a boundary one type, and that type cannot be used without answering its question. A call cannot start without a deadline. Stored data cannot be opened without a version. A call site never invents its own answer, because that is how one of them ends up without any. When there is no answer, all of them give the same type, a [failure](failure.md).
 
 ## Cases
 

@@ -87,12 +87,13 @@ EOF
 { "compilerOptions": { "strict": true, "module": "NodeNext", "target": "ES2023", "noEmit": true, "types": [] }, "include": ["*.ts"] }
 EOF
   cat >app.ts <<'EOF'
-import { call, type View, view } from "@okisdev/foundation";
+import { call, codes, type View, view } from "@okisdev/foundation";
 import { program } from "@okisdev/foundation/node";
 import { replyOf } from "@okisdev/foundation/service";
 
-if (replyOf(new Error("inside")).reason !== null) throw new Error("it told too much");
-const shown: View<string> = view.off("not started");
+if (replyOf(new Error("inside")).failure.reason !== "") throw new Error("it told too much");
+const told = codes({ not_started: {} });
+const shown: View<string> = view.off(told.not_started());
 const output = await call("program", { within: 5000 }, ({ signal }) =>
   program("printf", ["adopted"], { within: 5000, limit: 1024, signal }),
 );

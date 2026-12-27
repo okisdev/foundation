@@ -1,10 +1,10 @@
-import { Failure, type Kind } from "../failure.ts";
+import { Failure, type FailureData, type Kind } from "../failure.ts";
 
 /** What the one who asked hears about a failure. */
 export interface Reply {
   status: number;
-  /** Nothing when it is none of their business. Then it belongs into the log. */
-  reason: string | null;
+  /** Without a reason when that is none of their business. Then it belongs into the log. */
+  failure: FailureData;
   /** When to come again, in seconds. */
   retryAfter?: number;
 }
@@ -23,11 +23,30 @@ const TOLD = new Set([400, 403, 408, 413, 429]);
 /** Turns anything that was thrown into what the one who asked hears. A failure that names a peer is one of that peer, and not of the request, and so is an error that nobody made a failure for others to read. */
 export function replyOf(error: unknown): Reply {
   const failure = Failure.from(error);
-  const { reason, retryAfter } = failure;
+  const { retryAfter } = failure;
   const status = statusOf(failure);
-  const reply = { status, reason: TOLD.has(status) ? reason : null };
+  const reply = { status, failure: toldOf(failure, status) };
   if (retryAfter === undefined || (status !== 429 && status !== 503)) return reply;
   return { ...reply, retryAfter: Math.max(1, Math.ceil(retryAfter / 1000)) };
+}
+
+/**
+ * What is left of a failure for the one who asked. Give it to a view that leaves the service.
+ *
+ * ```ts
+ * shown = view.settle(shown, { failure: told(error) });
+ * ```
+ */
+export function told(error: unknown): FailureData {
+  return replyOf(error).failure;
+}
+
+function toldOf(failure: Failure, status: number): FailureData {
+  if (TOLD.has(status)) return failure.toJSON();
+  const { kind, peer, raw, code } = failure;
+  if (!peer && !raw) return new Failure(kind, "", { code, with: failure.with }).toJSON();
+  const isPlain = kind === "unavailable" || kind === "cancelled" || (kind === "timeout" && peer !== "");
+  return new Failure(isPlain ? kind : "broken", "").toJSON();
 }
 
 function statusOf({ kind, peer, about, raw }: Failure): number {
@@ -39,9 +58,9 @@ function statusOf({ kind, peer, about, raw }: Failure): number {
   return OWN[kind];
 }
 
-/** The same as an HTTP response, with `{ "reason": … }` as its body. Log the error before, because it says more. */
+/** The same as an HTTP response, with `{ "failure": … }` as its body, which `request` reads at the other end. Log the error before, because it says more. */
 export function responseOf(error: unknown): Response {
-  const { status, reason, retryAfter } = replyOf(error);
+  const { status, failure, retryAfter } = replyOf(error);
   const headers = retryAfter === undefined ? {} : { "retry-after": String(retryAfter) };
-  return Response.json({ reason }, { status, headers });
+  return Response.json({ failure }, { status, headers });
 }

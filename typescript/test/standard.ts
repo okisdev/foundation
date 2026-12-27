@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { expect, test, vi } from "vitest";
 
-import { Failure, type Kind } from "../src/index.ts";
+import { type About, Failure, type FailureData, type Kind, type Values } from "../src/index.ts";
 
 interface Named {
   id: string;
@@ -14,7 +14,9 @@ export interface ExpectedFailure {
   kind: Kind;
   reason?: string;
   peer?: string;
-  denied?: boolean;
+  about?: About;
+  code?: string;
+  with?: Values;
 }
 
 /** The groups and cases that Node cannot run, with the reason. */
@@ -67,13 +69,18 @@ export function expectFailure(error: unknown, expected: ExpectedFailure | undefi
     expect(error).toBeUndefined();
     return;
   }
-  only(expected, ["kind", "reason", "peer", "denied"]);
   expect(error).toBeInstanceOf(Failure);
-  const failure = error as Failure;
+  expectData(error as Failure, expected);
+}
+
+export function expectData(failure: FailureData, expected: ExpectedFailure): void {
+  only(expected, ["kind", "reason", "peer", "about", "code", "with"]);
   expect(failure.kind).toBe(expected.kind);
   if (expected.reason) expect(failure.reason).toContain(expected.reason);
   if (expected.peer !== undefined) expect(failure.peer).toBe(expected.peer);
-  if (expected.denied) expect(failure.about).toBe("denied");
+  expect(failure.about).toBe(expected.about);
+  expect(failure.code).toBe(expected.code);
+  expect(failure.with).toEqual(expected.with);
 }
 
 /** The clock counts whole milliseconds. */

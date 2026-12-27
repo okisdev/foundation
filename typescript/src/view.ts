@@ -1,5 +1,5 @@
 import { checkTime, sleep } from "./call.ts";
-import { Failure } from "./failure.ts";
+import { type Code, dataOf, Failure, type FailureData, parseCode, parseFailure } from "./failure.ts";
 import { equal, freeze } from "./plain.ts";
 
 /**
@@ -8,15 +8,15 @@ import { equal, freeze } from "./plain.ts";
  * Its JSON is the same in every implementation of the standard, so a service can send it to any client. Times are milliseconds since 1970.
  */
 export type View<T> =
-  | { state: "off"; reason: string }
+  | ({ state: "off" } & Code)
   | { state: "loading"; until: number }
   | { state: "ready"; value: T }
-  | { state: "stale"; value: T; reason: string }
-  | { state: "failed"; reason: string };
+  | { state: "stale"; value: T; failure: FailureData }
+  | { state: "failed"; failure: FailureData };
 
-/** Turned off, for this reason. */
-export function off(reason: string): View<never> {
-  return { state: "off", reason };
+/** Turned off, with what to tell a person about it. The code comes from `codes`. */
+export function off(code: Code): View<never> {
+  return { state: "off", ...code };
 }
 
 /** Turned on, with this long to load. */
@@ -30,32 +30,33 @@ export function load<T>(view: View<T>, until: number): View<T> {
 }
 
 /** The answer arrives. A failure that says that this person may not see the value takes it away. */
-export function settle<T>(view: View<T>, answer: { value: T } | { failure: Failure }): View<T> {
+export function settle<T>(view: View<T>, answer: { value: T } | { failure: FailureData }): View<T> {
   if (view.state === "off") return view;
   if ("value" in answer) return { state: "ready", value: answer.value };
-  const reason = answer.failure.message;
+  const failure = dataOf(answer.failure);
   const isShown = view.state === "ready" || view.state === "stale";
-  if (isShown && answer.failure.about !== "denied") {
-    return { state: "stale", value: view.value, reason };
+  if (isShown && failure.about !== "denied") {
+    return { state: "stale", value: view.value, failure };
   }
-  return { state: "failed", reason };
+  return { state: "failed", failure };
 }
 
 /** Time passes. Loading that took too long becomes a failure. */
 export function at<T>(view: View<T>, now: number): View<T> {
   const late = view.state === "loading" && now >= view.until;
-  return late ? { state: "failed", reason: "no answer in time" } : view;
+  return late ? { state: "failed", failure: new Failure("timeout", "no answer in time").toJSON() } : view;
 }
 
 /** Reads a view that another program sent. `value` checks what is inside, and throws when it has another shape. */
 export function parse<T>(data: unknown, value: (data: unknown) => T): View<T> {
-  const { state, reason, until, value: inner } = fieldsOf(data);
+  const { state, code, with: values, until, value: inner, failure: sent } = fieldsOf(data);
   if (state === "loading" && typeof until === "number") return { state, until };
   if (state === "ready") return { state, value: value(inner) };
-  if (typeof reason === "string") {
-    if (state === "off" || state === "failed") return { state, reason };
-    if (state === "stale") return { state, value: value(inner), reason };
-  }
+  const told = parseCode(code, values);
+  if (state === "off" && told) return { state, ...told };
+  const failure = parseFailure(sent)?.toJSON();
+  if (state === "failed" && failure) return { state, failure };
+  if (state === "stale" && failure) return { state, value: value(inner), failure };
   throw new Failure("broken", "it is not a view");
 }
 

@@ -3,12 +3,12 @@
  *
  * @module
  */
-import { type Need, need } from "../need.ts";
+import { inBackground, type Need, need, NO_NETWORK } from "../need.ts";
 
 /** A network. A page that has one can still fail to reach a server, and that is a failure of the call. */
 export function network(): Need {
   return need(
-    "no network",
+    NO_NETWORK,
     () => navigator.onLine,
     (listener) => {
       addEventListener("online", listener);
@@ -24,7 +24,7 @@ export function network(): Need {
 /** Someone who can see the page. A browser slows down the timers of a page in the background, so work there falls silent. */
 export function visible(): Need {
   return need(
-    "the page is in the background",
+    inBackground("the page is in the background"),
     () => document.visibilityState === "visible",
     (listener) => {
       document.addEventListener("visibilitychange", listener);
