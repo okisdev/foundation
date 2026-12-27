@@ -1,5 +1,6 @@
 import { call } from "./call.ts";
 import { Failure, wordsOf } from "./failure.ts";
+import { log } from "./log.ts";
 import { equal, freeze, isPlain } from "./plain.ts";
 
 /** A place that holds one text and replaces it completely or not at all. */
@@ -58,7 +59,13 @@ async function find<T>(slot: Slot, format: Format<T>): Promise<Found<T>> {
   if (seen === null) return { value: initial() };
   const found = seen === undefined ? undefined : decode(seen, format);
   if (found && seen !== undefined) return { ...found, seen };
-  return { value: initial(), setAside: await slot.setAside() };
+  const setAside = await slot.setAside();
+  const failure = new Failure("broken", "it cannot be read", { peer: slot.name, attempts: 1 });
+  log.error("state", "what was stored cannot be read and was set aside", {
+    private: { aside: setAside },
+    failure,
+  });
+  return { value: initial(), setAside };
 }
 
 interface Found<T> {

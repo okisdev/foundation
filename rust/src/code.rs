@@ -5,8 +5,12 @@ use serde_json::{Number, Value};
 
 /// What an app wants to tell a person, without the sentence: a name that never changes its meaning, and the values that belong into the sentence. It comes from one of the [`codes!`](crate::codes) of the app.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "Arrived")]
-pub struct Code {
+#[serde(from = "Arrived", into = "Parts")]
+pub struct Code(Box<Parts>);
+
+/// In a box, because every result that can fail has room for it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+struct Parts {
     #[serde(rename = "code")]
     name: String,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -30,6 +34,12 @@ struct Arrived {
     with: Option<Value>,
 }
 
+impl From<Code> for Parts {
+    fn from(code: Code) -> Self {
+        *code.0
+    }
+}
+
 impl From<Arrived> for Code {
     fn from(Arrived { code, with }: Arrived) -> Self {
         Self::arrived(code, with)
@@ -46,34 +56,34 @@ impl Code {
             let value = CodeValue::deserialize(value).ok()?;
             Some((name, value))
         });
-        Self {
+        Self(Box::new(Parts {
             name,
             with: with.collect(),
-        }
+        }))
     }
 
     #[doc(hidden)]
     pub fn new(name: impl Into<String>) -> Self {
-        Self {
+        Self(Box::new(Parts {
             name: name.into(),
             with: BTreeMap::new(),
-        }
+        }))
     }
 
     #[doc(hidden)]
     pub fn with(mut self, name: &str, value: &impl InCode) -> Self {
-        self.with.insert(name.to_owned(), value.write());
+        self.0.with.insert(name.to_owned(), value.write());
         self
     }
 
     /// Its name, such as `folder_exists`.
     pub fn name(&self) -> &str {
-        &self.name
+        &self.0.name
     }
 
     /// One of its values.
     pub fn value(&self, name: &str) -> Option<&CodeValue> {
-        self.with.get(name)
+        self.0.with.get(name)
     }
 
     /// The code of the app that it is, or nothing when the app does not know it, or when a value is missing or is something else than declared.
@@ -113,11 +123,29 @@ impl InCode for String {
     }
 }
 
+impl From<String> for CodeValue {
+    fn from(text: String) -> Self {
+        Self::Text(text)
+    }
+}
+
+impl From<&str> for CodeValue {
+    fn from(text: &str) -> Self {
+        Self::Text(text.to_owned())
+    }
+}
+
 macro_rules! whole_numbers {
     ($($number:ty),+) => {$(
+        impl From<$number> for CodeValue {
+            fn from(number: $number) -> Self {
+                Self::Number(number.into())
+            }
+        }
+
         impl InCode for $number {
             fn write(&self) -> CodeValue {
-                CodeValue::Number((*self).into())
+                (*self).into()
             }
 
             fn read(value: &CodeValue) -> Option<Self> {

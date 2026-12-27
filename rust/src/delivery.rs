@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use tokio::task::spawn_blocking;
 
-use crate::{Call, Failure, Kind, Store, backoff, call::LONGEST_NAMED_WAIT, state::Stored};
+use crate::{Call, Failure, Kind, Store, backoff, call::LONGEST_NAMED_WAIT, log, state::Stored};
 
 const FIRST_WAIT: Duration = Duration::from_secs(1);
 const LONGEST_WAIT: Duration = Duration::from_secs(3600);
@@ -94,7 +94,7 @@ pub trait Place<T> {
     /// The smallest `at` of all that wait and are not lost.
     fn next(&self) -> impl Future<Output = Result<Option<u64>, Failure>>;
 
-    /// Stores the item under its id, if the one that is stored was tried this often, and says whether it was. Look and change have to be one step, such as an `UPDATE … WHERE id = ? AND tries = ?`, because that keeps two programs from sending the same item.
+    /// Stores the item under its id, if the one that is stored was tried this often and is not lost, and says whether it was. Look and change have to be one step, such as an `UPDATE … WHERE id = ? AND tries = ? AND NOT is_lost`, because that keeps two programs from sending the same item.
     fn change(&self, item: &Item<T>, tries: u32) -> impl Future<Output = Result<bool, Failure>>;
 
     /// Removes the item with this id. It is no failure when there is none.
@@ -162,7 +162,9 @@ pub async fn deliver<T: Clone>(
         if tries > 0 && item.failure.is_none() && now >= end {
             let reason = "the program ended over it each time";
             item.give_up(Failure::broken(reason).by(peer, tries));
-            place.change(&item, tries).await?;
+            if place.change(&item, tries).await? {
+                record_lost(&item);
+            }
             continue;
         }
         // Written down first, for the case that this program does not survive it.
@@ -192,11 +194,23 @@ pub async fn deliver<T: Clone>(
             _ => item.failure = Some(failure.stored()),
         }
         // When this took so long that another program has it now, its word counts.
-        place.change(&item, item.tries).await?;
+        if place.change(&item, item.tries).await? && item.is_lost {
+            record_lost(&item);
+        }
     }
     let now = place.now();
     let next = place.next().await?;
     Ok(next.map(|at| Duration::from_millis(at.saturating_sub(now))))
+}
+
+fn record_lost<T>(item: &Item<T>) {
+    let record = log::error("delivery", "it was never delivered").with("tries", item.tries);
+    match &item.failure {
+        Some(failure) => record.failure(failure),
+        None => record,
+    }
+    .private("item", item.id.as_str())
+    .write();
 }
 
 /// Items in a [`Store`], for one program. Its clones share it.
@@ -359,7 +373,7 @@ impl<T: Stored + Send + 'static> Place<T> for Outbox<T> {
         let change = move |items: &mut Vec<Item<T>>| {
             let stored = items
                 .iter_mut()
-                .find(|stored| stored.id == item.id && stored.tries == tries);
+                .find(|stored| stored.id == item.id && stored.tries == tries && !stored.is_lost);
             Ok(stored.map(|stored| *stored = item).is_some())
         };
         self.beside(|outbox| outbox.save(change)).await

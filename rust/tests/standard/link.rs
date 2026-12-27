@@ -570,7 +570,7 @@ async fn work_opens_it_again() {
         }
     }
     let opened = Arc::new(AtomicBool::new(false));
-    let worker = Work::new(SECOND * 5).start(move |run| {
+    let worker = Work::new("link", SECOND * 5).start(move |run| {
         let is_second = opened.swap(true, Ordering::Relaxed);
         async move {
             let (ours, theirs) = tokio::io::duplex(1024);

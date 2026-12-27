@@ -51,7 +51,7 @@ export interface LinkOptions extends Pick<CallOptions, "signal"> {
  * A link does not come back by itself. Open it in supervised work, which waits between two tries and says what stands in the way.
  *
  * ```ts
- * const worker = work({ quiet: 90_000, restarts: Infinity, needs: [online()] }, async ({ signal, alive }) => {
+ * const worker = work("news", { quiet: 90_000, restarts: Infinity, needs: [online()] }, async ({ signal, alive }) => {
  *   const wire = socketWire(new WebSocket("wss://example.com/link"), 1024 * 1024);
  *   const catchUp = async (link: Link) => store.replaceAll(await link.ask("everything", { within: 10_000 }));
  *   const news = (change: unknown) => store.apply(change);

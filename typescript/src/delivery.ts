@@ -1,6 +1,7 @@
 import { backoff } from "./backoff.ts";
 import { call, checkCount, checkTime } from "./call.ts";
 import { Failure, parseFailure } from "./failure.ts";
+import { log } from "./log.ts";
 import { isPlain } from "./plain.ts";
 import { type Format, openStore, type Slot, type Store } from "./state.ts";
 
@@ -45,7 +46,7 @@ export interface Outgoing<T> {
   /** The item that is not lost and has the least `at`. */
   first(): Promise<Item<T> | undefined>;
   /**
-   * Puts `next` in the place of the item with its id, only when that one still has `tries` tries, and answers whether it did. In a database that is one statement: `update … where id = ? and tries = ?`.
+   * Puts `next` in the place of the item with its id, only when that one still has `tries` tries and is not lost, and answers whether it did. In a database that is one statement: `update … where id = ? and tries = ? and not lost`.
    *
    * With `null`, the item is removed.
    */
@@ -102,7 +103,9 @@ export async function deliver<T>(
         peer,
         attempts: 1,
       });
-      await place.change(found.id, found.tries, { ...found, failure, lost: true });
+      if (await place.change(found.id, found.tries, { ...found, failure, lost: true })) {
+        recordLoss(found.id, found.tries, failure);
+      }
       continue;
     }
     const tries = found.tries + 1;
@@ -126,9 +129,14 @@ export async function deliver<T>(
       },
     );
     // Nobody else has it, unless this took longer than it may.
-    await place.change(id, tries, next);
+    const isOurs = await place.change(id, tries, next);
+    if (isOurs && next?.lost && next.failure) recordLoss(id, tries, next.failure);
   }
   return 0;
+}
+
+function recordLoss(id: string, tries: number, failure: Failure): void {
+  log.error("delivery", "it was never delivered", { with: { tries }, private: { item: id }, failure });
 }
 
 function pauseAfter(tries: number): number {
@@ -250,7 +258,7 @@ export class Outbox<T> implements Outgoing<T> {
   async change(id: string, tries: number, next: Item<T> | null): Promise<boolean> {
     let isMine = false;
     await this.#replace(id, (one) => {
-      isMine = one.tries === tries;
+      isMine = one.tries === tries && !one.lost;
       return isMine ? next : one;
     });
     return isMine;

@@ -1,9 +1,10 @@
 import { Failure, type FailureData, type Kind } from "../failure.ts";
+import { log, placeOf } from "../log.ts";
 
 /** What the one who asked hears about a failure. */
 export interface Reply {
   status: number;
-  /** Without a reason when that is none of their business. Then it belongs into the log. */
+  /** Without a reason when that is none of their business. Then it is in the log, under the `id` that it has here. */
   failure: FailureData;
   /** When to come again, in seconds. */
   retryAfter?: number;
@@ -25,7 +26,7 @@ export function replyOf(error: unknown): Reply {
   const failure = Failure.from(error);
   const { retryAfter } = failure;
   const status = statusOf(failure);
-  const reply = { status, failure: toldOf(failure, status) };
+  const reply = { status, failure: toldOf(failure, status, () => idOf(error, failure)) };
   if (retryAfter === undefined || (status !== 429 && status !== 503)) return reply;
   return { ...reply, retryAfter: Math.max(1, Math.ceil(retryAfter / 1000)) };
 }
@@ -41,12 +42,35 @@ export function told(error: unknown): FailureData {
   return replyOf(error).failure;
 }
 
-function toldOf(failure: Failure, status: number): FailureData {
+/** Errors that are in the log already, so that telling one twice records it once. */
+const named = new WeakMap<object, string>();
+
+function idOf(error: unknown, failure: Failure): string {
+  const known = typeof error === "object" && error !== null ? named.get(error) : undefined;
+  if (known !== undefined) return known;
+  const id = failure.id ?? newID();
+  const details = { private: placeOf(error), failure: { ...failure.toJSON(), id } };
+  const canPass = failure.kind === "timeout" || failure.kind === "unavailable";
+  log[canPass ? "warning" : "error"]("service", "somebody was told less than this", details);
+  if (typeof error === "object" && error !== null) named.set(error, id);
+  return id;
+}
+
+/** Without the letters that look or sound like others. */
+const LETTERS = "0123456789abcdefghjkmnpqrstvwxyz";
+
+function newID(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return Array.from(bytes, (byte) => LETTERS[byte % LETTERS.length]).join("");
+}
+
+function toldOf(failure: Failure, status: number, name: () => string): FailureData {
   if (TOLD.has(status)) return failure.toJSON();
   const { kind, peer, raw, code } = failure;
-  if (!peer && !raw) return new Failure(kind, "", { code, with: failure.with }).toJSON();
+  const id = kind === "cancelled" ? undefined : name();
+  if (!peer && !raw) return new Failure(kind, "", { code, with: failure.with, id }).toJSON();
   const isPlain = kind === "unavailable" || kind === "cancelled" || (kind === "timeout" && peer !== "");
-  return new Failure(isPlain ? kind : "broken", "").toJSON();
+  return new Failure(isPlain ? kind : "broken", "", { id }).toJSON();
 }
 
 function statusOf({ kind, peer, about, raw }: Failure): number {
@@ -58,7 +82,7 @@ function statusOf({ kind, peer, about, raw }: Failure): number {
   return OWN[kind];
 }
 
-/** The same as an HTTP response, with `{ "failure": … }` as its body, which `request` reads at the other end. Log the error before, because it says more. */
+/** The same as an HTTP response, with `{ "failure": … }` as its body, which `request` reads at the other end. When it says less than the error, the log says the rest. */
 export function responseOf(error: unknown): Response {
   const { status, failure, retryAfter } = replyOf(error);
   const headers = retryAfter === undefined ? {} : { "retry-after": String(retryAfter) };

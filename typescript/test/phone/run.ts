@@ -208,6 +208,7 @@ const bundler = program("pnpm", ["exec", "expo", "start", "--go", "--localhost",
   directory: home,
   variables: { CI: "1", EXPO_NO_TELEMETRY: "1", EXPO_PUBLIC_SERVICE: service },
 }).catch((error: unknown) => {
+  // oxlint-disable-next-line no-restricted-properties -- somebody watches this test
   if (!over.signal.aborted) console.error(error);
 });
 

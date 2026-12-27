@@ -29,6 +29,8 @@ The two sides can have different versions. What a newer one says beside these fo
 
 `about` says that a person was `denied`, or that the caller was too `busy` asking. Such a failure needs another answer than the rest of its kind: to sign in, or to wait. It is there only when it is one of the two, and it arrives in every other program, also over HTTP, where 401 and 403 say the one and 429 says the other. There, the status decides the kind.
 
+An `id` is the name under which a [log](log.md) holds the whole failure, when a service told only a part of it. It is there only then, and it arrives in every other program too.
+
 A wait that the peer named stays inside of the program that heard it.
 
 ### failure.3 Whoever shows a failure finds the words

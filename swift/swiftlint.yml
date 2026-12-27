@@ -32,3 +32,8 @@ custom_rules:
     excluded_match_kinds: *outside
     message: "Nobody notices when it dies or hangs. Use `work`."
     severity: error
+  boundary_log:
+    regex: '\b(NSLog|os_log|debugPrint|dump)\(|\bLogger\((\)|subsystem:|OSLog)|:\s*Logger\s*=\s*\.init\('
+    excluded_match_kinds: *outside
+    message: "It tells what is private, or nobody can send it to whoever repairs the program. Use `Log`, and `print` for what a command line answers."
+    severity: error

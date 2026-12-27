@@ -179,7 +179,7 @@ async function refusal(response: Response, time: number, ends: AbortSignal): Pro
   const reason = [`${status} ${statusText}`.trim(), words].filter(Boolean).join(": ");
   const retryAfter = waitOf(headers.get("retry-after"));
   const details = retryAfter === undefined ? {} : { retryAfter };
-  const code = { code: told?.code, with: told?.with };
+  const code = { code: told?.code, with: told?.with, id: told?.id };
   return new Failure(kindOf(status), reason, { about: aboutOf(status), ...code, ...details });
 }
 

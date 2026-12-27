@@ -13,6 +13,7 @@ use std::{
 use foundation::{
     Call, Failure, Kind, Meaning, Store, View, Work, call, codes,
     identity::{accept, me},
+    log,
     state::{Stored, World},
     work::Run,
 };
@@ -170,6 +171,12 @@ async fn main() -> Result<(), Failure> {
     let root = std::env::temp_dir().join(format!("foundation-{}", std::process::id()));
     let socket = root.join("daemon.sock");
 
+    // It stays within a megabyte. `File::shared` is what a person can send to others.
+    log::to(log::File::open(root.join("daemon.log"), 1024 * 1024)?);
+    log::info("daemon", "it began")
+        .private("root", root.display().to_string())
+        .write();
+
     let mut wanted = Store::<Wanted>::open(root.join("wanted.json"))?;
     let folders = ["music", "photos"].map(|name| (name.to_owned(), ()));
     wanted.set(Wanted {
@@ -177,11 +184,11 @@ async fn main() -> Result<(), Failure> {
     })?;
 
     let shown: Shown = Arc::new(Mutex::new(View::off(Problem::NotStarted).on(now() + 5000)));
-    let keeper = Work::new(5 * SECOND).start({
+    let keeper = Work::new("keeper", 5 * SECOND).start({
         let (root, shown) = (root.clone(), shown.clone());
         move |run| keep(run, root.clone(), shown.clone())
     });
-    let server = Work::new(5 * SECOND).start({
+    let server = Work::new("server", 5 * SECOND).start({
         let socket = socket.clone();
         move |run| serve(run, socket.clone(), shown.clone())
     });
@@ -199,6 +206,7 @@ async fn main() -> Result<(), Failure> {
 
     server.stop(SECOND).await;
     keeper.stop(SECOND).await;
+    log::flush(SECOND);
     std::fs::remove_dir_all(&root)?;
     if matches!(view, View::Ready { .. }) {
         Ok(())

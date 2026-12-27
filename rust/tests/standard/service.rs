@@ -418,6 +418,8 @@ fn statuses() {
                 about: happened.about,
                 code: happened.code,
                 with: happened.with,
+                peer: None,
+                id: None,
             })
         };
         if let Some(wait) = wait {
@@ -434,6 +436,8 @@ fn statuses() {
             told.failure.reason.is_empty(),
             nothing,
         );
+        let has_id = nothing && happened.kind != Kind::Cancelled;
+        report.equal(&name, "has an id", told.failure.id.is_some(), has_id);
         report.failure(&name, Some(&told.failure), Some(&case.expect.failure));
         let wait = case.expect.retry_after;
         report.equal(&name, "the wait", told.retry_after, wait);

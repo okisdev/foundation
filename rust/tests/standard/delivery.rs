@@ -451,3 +451,14 @@ async fn a_clock_that_is_set_back_during_a_pass_causes_no_storm() {
     assert!(sent.await.unwrap().is_some());
     assert_eq!(tries.get(), 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn an_item_is_given_up_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let outbox = Outbox::<Text>::open(folder.path().join("outbox"), 9).unwrap();
+    outbox.add_as("a", Text("a".into())).unwrap();
+    let mut lost = outbox.items().remove(0);
+    lost.is_lost = true;
+    assert!(Place::change(&outbox, &lost, 0).await.unwrap());
+    assert!(!Place::change(&outbox, &lost, 0).await.unwrap());
+}

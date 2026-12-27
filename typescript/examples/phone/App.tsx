@@ -100,17 +100,21 @@ export function App() {
         return { state: "stale", value: folders, failure: "failure" in now ? now.failure : asking };
       });
     });
-    const following = work({ quiet: 30_000, restarts: Infinity, needs }, async ({ signal, alive }) => {
-      await remember;
-      let seen: number | undefined;
-      while (!signal.aborted) {
-        const next = await ask(seen, signal);
-        alive();
-        seen = next.number;
-        setShown(next.value);
-        if (next.value.state === "ready") await (await known).set({ folders: next.value.value });
-      }
-    });
+    const following = work(
+      "folders",
+      { quiet: 30_000, restarts: Infinity, needs },
+      async ({ signal, alive }) => {
+        await remember;
+        let seen: number | undefined;
+        while (!signal.aborted) {
+          const next = await ask(seen, signal);
+          alive();
+          seen = next.number;
+          setShown(next.value);
+          if (next.value.state === "ready") await (await known).set({ folders: next.value.value });
+        }
+      },
+    );
     tell(following.status);
     const unsubscribe = following.subscribe(tell);
     return () => {

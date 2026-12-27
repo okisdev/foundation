@@ -10,6 +10,7 @@
 //! | Delivery | [`Outbox`], and [`delivery::deliver`] to empty it |
 //! | Identity | [`Identity`], and [`identity::accept`] for the callers of a service |
 //! | Login | [`Login`], with a [`login::Provider`] and a [`login::Place`] of the app |
+//! | Log | [`mod@log`], and [`log::to`] to say where it goes |
 //! | View | [`View`], and [`Latest`] for others to follow one |
 //! | Service | [`service::receive`], [`Tries`](service::Tries), [`service::once`], and [`service::told`] |
 //!
@@ -32,6 +33,7 @@ pub mod identity;
 mod lines;
 #[cfg(feature = "async")]
 pub mod link;
+pub mod log;
 #[cfg(feature = "async")]
 pub mod login;
 #[cfg(all(feature = "async", unix))]

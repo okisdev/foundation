@@ -46,7 +46,7 @@ Whoever asks learns from the status whether to change the request or to come aga
 | Any error that nobody made a failure for others to read, such as one of the system | 503 for `unavailable`, and 500 for the rest | the kind, `unavailable` or `broken` |
 | Any other failure of a peer that the service itself called | 504 for a `timeout`, 503 for `unavailable`, and 502 for the rest | the kind, and `broken` for the rest |
 
-Where only the kind is told, the reason is empty. A code is told because the service chose it for a person to hear. A failure that names a peer is the failure of that peer, and so is its code. The refusal that a service got from its own database is not the fault of the one who asked.
+Where the reason is not told it is empty, and the failure has an `id`, under which the [log](log.md) of the service holds the whole of it. Only one that is `cancelled` has none. A code is told because the service chose it for a person to hear. A failure that names a peer is the failure of that peer, and so is its code. The refusal that a service got from its own database is not the fault of the one who asked.
 
 A failure can also leave the service inside of a [view](view.md). It is cut down in the same way before the view takes it.
 
@@ -92,4 +92,4 @@ A failure can also leave the service inside of a [view](view.md). It is cut down
 | Field | Meaning |
 | --- | --- |
 | `failure` | What happened, with whether it is a `raw` error that the program got from the system, the `peer` it names, and its `retryAfter`. |
-| `expect` | The `status`, the `failure` that is told, whose empty `reason` means that none is, and the `retryAfter` in seconds. |
+| `expect` | The `status`, the `failure` that is told, whose empty `reason` means that none is, and which has an `id` then unless it is `cancelled`, and the `retryAfter` in seconds. |

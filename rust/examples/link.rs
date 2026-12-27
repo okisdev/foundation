@@ -2,7 +2,11 @@
 //!
 //! `link ask <program> <argument>…` starts a program, asks it something, and hears what it tells. `link answer` is such a program.
 
-use std::{process::exit, time::Duration};
+use std::{
+    io::{Write, stderr},
+    process::exit,
+    time::Duration,
+};
 
 use foundation::{
     Failure, Link, Program,
@@ -36,7 +40,8 @@ impl Side for Answering {
     async fn answer(&self, question: Value) -> Result<Value, Failure> {
         match question.as_str() {
             Some("die") => {
-                eprintln!("no memory left");
+                // The last words of a helper are for the program that started it, and are the reason of its failure.
+                let _ = writeln!(stderr(), "no memory left");
                 exit(3);
             }
             Some("secret") => Err(Failure::denied("only the owner may ask this")),

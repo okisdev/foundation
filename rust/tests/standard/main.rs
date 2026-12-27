@@ -9,6 +9,7 @@ mod call;
 mod failure;
 mod identity;
 mod link;
+mod log;
 mod login;
 mod service;
 mod state;
@@ -18,11 +19,12 @@ mod work;
 
 use support::{Expected, Report, cases, file};
 
-const RUNNERS: [&str; 11] = [
+const RUNNERS: [&str; 12] = [
     include_str!("call.rs"),
     include_str!("failure.rs"),
     include_str!("identity.rs"),
     include_str!("link.rs"),
+    include_str!("log.rs"),
     include_str!("login.rs"),
     include_str!("service.rs"),
     include_str!("state.rs"),
@@ -57,8 +59,8 @@ const UNSUPPORTED: [(&str, &str); 4] = [
 #[test]
 fn every_group_of_the_standard_is_run() {
     let boundaries = [
-        "call", "delivery", "failure", "identity", "link", "login", "service", "state", "view",
-        "work",
+        "call", "delivery", "failure", "identity", "link", "log", "login", "service", "state",
+        "view", "work",
     ];
     for boundary in boundaries {
         for group in file(boundary).keys() {

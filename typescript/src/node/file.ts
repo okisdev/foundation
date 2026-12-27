@@ -117,7 +117,7 @@ async function inRealFolder(path: string): Promise<string> {
   return join(real, basename(path));
 }
 
-function hasCode(error: unknown, code: string): boolean {
+export function hasCode(error: unknown, code: string): boolean {
   return error instanceof Error && "code" in error && error.code === code;
 }
 

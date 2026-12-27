@@ -397,7 +397,7 @@ impl Deeds for DeedsHere {
     }
 }
 
-/// What whoever asked over HTTP hears of a failure. Everything else is for the log.
+/// What whoever asked over HTTP hears of a failure. Everything else is in the [`log`](crate::log).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Told {
     /// The status of the answer.
@@ -410,7 +410,7 @@ pub struct Told {
 
 /// Turns a failure into an answer over HTTP, whose body is `{ "failure": … }`.
 ///
-/// One that names a peer is the failure of that peer, and not of the request. An error of the system is not either, so its words stay here.
+/// One that names a peer is the failure of that peer, and not of the request. An error of the system is not either, so its words stay here. They go to the [`log`](crate::log), under the `id` that the answer names.
 pub fn told(failure: &Failure) -> Told {
     let is_ours = failure.peer.is_empty();
     let status = match failure.kind {

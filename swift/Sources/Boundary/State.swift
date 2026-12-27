@@ -84,7 +84,11 @@ public final class Store<Value: Stored>: Sendable, Observable {
     private static func open(_ slot: any Slot, _ initial: Value) throws -> Held {
         guard let data = try slot.read() else { return Held(value: initial) }
         guard let (value, isCurrent) = try decode(data) else {
-            return Held(value: initial, setAside: try slot.setAside())
+            let aside = try slot.setAside()
+            Log.error(
+                "state", "what was stored cannot be read and was set aside", private: ["aside": .text(aside)],
+                failure: Failure(.broken, "it is not the data of this program").by(slot.name))
+            return Held(value: initial, setAside: aside)
         }
         return Held(value: value, seen: data, isCurrent: isCurrent)
     }

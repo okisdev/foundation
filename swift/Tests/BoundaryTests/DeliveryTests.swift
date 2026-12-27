@@ -313,6 +313,15 @@ func `a clock that is set during a pass makes nothing go in circles`(_ shift: Du
     #expect(outbox.waiting == [mine])
 }
 
+@Test func `a parcel is given up once`() throws {
+    let outbox = try Outbox<Letter>(SharedSlot(), room: 9)
+    try outbox.add(Letter(), id: "a")
+    var lost = try #require(outbox.waiting.first)
+    lost.isLost = true
+    #expect(try outbox.save(lost, ifTries: 0))
+    #expect(try !outbox.save(lost, ifTries: 0))
+}
+
 /// Notes when somebody changes it on the thread that draws.
 private final class WatchedSlot: Slot {
     let name = "watched"

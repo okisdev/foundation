@@ -2,6 +2,7 @@
 import { backoff } from "./backoff.ts";
 import { type Attempt, type CallOptions, call, checkCount, checkTime, sleep } from "./call.ts";
 import { Failure, type FailureData } from "./failure.ts";
+import { log, placeOf } from "./log.ts";
 import { missingOf, type Need, watch } from "./need.ts";
 import { equal } from "./plain.ts";
 
@@ -45,10 +46,10 @@ export interface Run {
 /**
  * Starts work, and starts it again when a run throws or goes silent.
  *
- * JavaScript cannot end a function that ignores its signal. Such a run is left behind, and nothing it does afterwards counts. Keep the handle, because work whose handle is lost cannot be stopped.
+ * JavaScript cannot end a function that ignores its signal. Such a run is left behind, and nothing it does afterwards counts. Its name says in the log which work it was. Keep the handle, because work whose handle is lost cannot be stopped.
  *
  * ```ts
- * await using sync = work({ quiet: 60_000 }, async ({ signal, alive }) => {
+ * await using sync = work("sync", { quiet: 60_000 }, async ({ signal, alive }) => {
  *   for await (const change of changes(signal)) {
  *     alive();
  *     await store(change);
@@ -56,21 +57,23 @@ export interface Run {
  * });
  * ```
  */
-export function work(options: WorkOptions, body: (run: Run) => Promise<void>): Worker {
+export function work(name: string, options: WorkOptions, body: (run: Run) => Promise<void>): Worker {
   checkTime("quiet", options.quiet);
   checkCount("restarts", options.restarts ?? RESTARTS, 0);
-  return new Worker(options, body);
+  return new Worker(name, options, body);
 }
 
 /** The handle of supervised work. Disposing of it ends the work and gives it a second to clean up. Where a browser does not know `await using` yet, call `stop`. */
 export class Worker implements AsyncDisposable {
+  readonly #name: string;
   #status: Status = { state: "running", restarts: 0 };
   readonly #listeners = new Set<(status: Status) => void>();
   readonly #stop = new AbortController();
   readonly #letGo = new AbortController();
   readonly #ended: Promise<void>;
 
-  constructor(options: WorkOptions, body: (run: Run) => Promise<void>) {
+  constructor(name: string, options: WorkOptions, body: (run: Run) => Promise<void>) {
+    this.#name = name;
     this.#ended = this.#supervise(options, body);
   }
 
@@ -104,15 +107,27 @@ export class Worker implements AsyncDisposable {
     await this.stop(LAST_STEP);
   }
 
-  #change(status: Status): void {
+  #change(status: Status, error?: unknown): void {
     if (this.#status.state === "stopped") return;
     this.#status = status;
+    this.#record(status, error);
     // Each on its own, so that a listener that throws ends neither the supervision nor the program.
     for (const listener of this.#listeners) {
       void Promise.resolve()
         .then(() => listener(status))
-        .catch((error: unknown) => console.error(error));
+        .catch((mistake: unknown) => {
+          const failure = Failure.from(mistake);
+          log.error(this.#name, "what follows its status failed", { private: placeOf(mistake), failure });
+        });
     }
+  }
+
+  #record(status: Status, error: unknown): void {
+    if (status.state !== "waiting" && status.state !== "failed") return;
+    const { restarts, failure } = status;
+    const details = { with: { restarts }, private: placeOf(error), failure };
+    if (status.state === "waiting") log.warning(this.#name, "it failed and starts again", details);
+    else log.error(this.#name, "it failed too often and was given up", details);
   }
 
   async #supervise(options: WorkOptions, body: (run: Run) => Promise<void>): Promise<void> {
@@ -142,7 +157,7 @@ export class Worker implements AsyncDisposable {
         if (end.lasted >= STARTED_WELL) failures = 0;
         if (end.lasted >= RECOVERED) restarts = 0;
         const gaveUp = restarts >= most;
-        this.#change({ state: gaveUp ? "failed" : "waiting", restarts, failure: end.failure });
+        this.#change({ state: gaveUp ? "failed" : "waiting", restarts, failure: end.failure }, end.error);
         if (gaveUp && needs.length === 0) return;
         restarts++;
         failures++;
@@ -153,7 +168,7 @@ export class Worker implements AsyncDisposable {
       }
     } catch (error) {
       // Only a need can throw here, and then nobody would hear when it is back.
-      this.#change({ state: "failed", restarts, failure: Failure.from(error).toJSON() });
+      this.#change({ state: "failed", restarts, failure: Failure.from(error).toJSON() }, error);
     }
   }
 }
@@ -179,7 +194,7 @@ async function oneRun(
   letGo: AbortSignal,
   needs: readonly Need[],
   body: (run: Run) => Promise<void>,
-): Promise<"done" | "rests" | { failure: FailureData; lasted: number }> {
+): Promise<"done" | "rests" | { failure: FailureData; error?: unknown; lasted: number }> {
   const over = new AbortController();
   const signal = AbortSignal.any([stop, over.signal]);
   const started = performance.now();
@@ -214,7 +229,7 @@ async function oneRun(
     const left = sleep(Infinity, AbortSignal.any([letGo, over.signal])).then(() => "rests" as const);
     const run = (async () => body({ signal, alive }))().then(
       () => "done" as const,
-      (error: unknown) => ({ failure: Failure.from(error).toJSON() }),
+      (error: unknown) => ({ failure: Failure.from(error).toJSON(), error }),
     );
     let first = await Promise.race([run, silence, rests, left]);
     const lasted = seen - started;

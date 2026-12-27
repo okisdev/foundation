@@ -18,3 +18,8 @@ disallowed-methods = [
     { path = "tokio::spawn", allow-invalid = true, reason = "nobody notices when it dies: use `Work`" },
     { path = "tokio::sync::mpsc::unbounded_channel", allow-invalid = true, reason = "it grows without end: use `work::queue`" },
 ]
+disallowed-macros = [
+    { path = "std::eprint", reason = "nobody finds it afterwards: use `log::error(from, says)`" },
+    { path = "std::eprintln", reason = "nobody finds it afterwards: use `log::error(from, says)`" },
+    { path = "std::dbg", reason = "nobody finds it afterwards: use `log::info(from, says)`" },
+]

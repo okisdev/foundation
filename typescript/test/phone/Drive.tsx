@@ -27,7 +27,7 @@ async function probe() {
   const torn = await openStore(textSlot(Storage, "torn"), format);
 
   let runs = 0;
-  const worker = work({ quiet: 300 }, async ({ signal }) => {
+  const worker = work("probe", { quiet: 300 }, async ({ signal }) => {
     if (++runs > 1) return;
     await new Promise((resolve) => signal.addEventListener("abort", resolve));
   });

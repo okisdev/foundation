@@ -59,7 +59,11 @@ async function drive(): Promise<void> {
   const hanging = new BrowserWindow({ show: false });
   const load = () => hanging.loadURL("data:text/html,<title>fresh</title>");
   // A busy machine can need longer than that to load a page, which is a restart and no failure here.
-  const worker = work({ quiet: 1500, restarts: 100 }, pageOf(hanging.webContents, { load, every: 300 }));
+  const worker = work(
+    "hanging",
+    { quiet: 1500, restarts: 100 },
+    pageOf(hanging.webContents, { load, every: 300 }),
+  );
   await until("a page is loaded", () => hanging.webContents.getTitle() === "fresh");
   const restarts = () => ("restarts" in worker.status ? worker.status.restarts : 0);
   const before = restarts();
@@ -77,6 +81,7 @@ async function drive(): Promise<void> {
 }
 
 drive().catch((error: unknown) => {
+  // oxlint-disable-next-line no-restricted-properties -- somebody watches this test
   console.error(error);
   app.exit(1);
 });

@@ -11,7 +11,7 @@ use std::{
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
-use crate::Failure;
+use crate::{Failure, log};
 
 /// A type that can be stored. It states its version, and how older data becomes data of today.
 pub trait Stored: Clone + Default + PartialEq + Serialize + DeserializeOwned {
@@ -78,7 +78,7 @@ pub struct Store<T> {
 impl<T: Stored> Store<T> {
     /// Reads the file. Without one the value is the default, and nothing is written yet.
     ///
-    /// Data of a newer version is refused. A file that cannot be read as data is moved aside, see [`Store::set_aside`].
+    /// Data of a newer version is refused. A file that cannot be read as data is moved aside and recorded in the [`log`], see [`Store::set_aside`].
     pub fn open(path: impl Into<PathBuf>) -> Result<Self, Failure> {
         let mut store = Self {
             path: path.into(),
@@ -112,6 +112,11 @@ impl<T: Stored> Store<T> {
                 let file = behind(&self.path)?;
                 let aside = aside(&file);
                 fs::rename(&file, &aside)?;
+                let failure = self.failure(Failure::broken("it is no data of this program"));
+                log::error("state", "what was stored cannot be read and was set aside")
+                    .private("aside", aside.display().to_string())
+                    .failure(&failure)
+                    .write();
                 self.set_aside = Some(aside);
             }
         }
@@ -352,13 +357,13 @@ impl Drop for New {
 
 /// The folder that a file is in.
 #[derive(Debug)]
-struct Folder {
+pub(crate) struct Folder {
     #[cfg(unix)]
     entry: File,
 }
 
 impl Folder {
-    fn of(file: &Path) -> io::Result<Self> {
+    pub(crate) fn of(file: &Path) -> io::Result<Self> {
         let path = match file.parent() {
             Some(folder) if folder != Path::new("") => folder,
             _ => Path::new("."),

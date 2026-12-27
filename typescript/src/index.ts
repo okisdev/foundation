@@ -41,6 +41,7 @@ export {
 export { lines, type LinesOptions } from "./lines.ts";
 export { type Answer, request, requestLines, type RequestOptions, type SendOptions } from "./request.ts";
 export { type CodeHandlers, codeMeaning, type Codes, codes, type Handlers, meaning } from "./code.ts";
+export { type Level, log, type LogPlace, type LogRecord, type RecordDetails, shared } from "./log.ts";
 export { type Need, need } from "./need.ts";
 export {
   bringForward,

@@ -313,11 +313,14 @@ describe("what the one who asked hears", () => {
       only(details, ["peer", "about", "code", "with", "raw", "retryAfter"]);
       const error = new Failure(kind, reason, details);
       const heard = { peer: "", attempts: 0, ...expected.failure };
-      expect(replyOf(error)).toEqual({ ...expected, failure: heard });
-      expect(told(error)).toEqual(heard);
+      const { id, ...known } = told(error);
+      expect(known).toEqual(heard);
+      expect(id !== undefined).toBe(heard.reason === "" && heard.kind !== "cancelled");
+      const reply = replyOf(error);
+      expect(reply).toEqual({ ...expected, failure: { ...heard, id } });
       const response = responseOf(error);
       expect(response.status).toBe(expected.status);
-      expect(await response.json()).toEqual({ failure: heard });
+      expect(await response.json()).toEqual({ failure: JSON.parse(JSON.stringify(reply.failure)) });
       expect(response.headers.get("retry-after")).toBe(
         expected.retryAfter ? String(expected.retryAfter) : null,
       );

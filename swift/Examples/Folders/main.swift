@@ -70,13 +70,16 @@ func words(_ shown: Shown<[String]>) -> String {
 
 let root = FileManager.default.temporaryDirectory.appending(path: "foundation-\(UUID().uuidString)")
 defer { try? FileManager.default.removeItem(at: root) }
+let log = FileLog(root.appending(path: "folders.log"), size: 1_000_000)
+Log.to(log)
+Log.info("folders", "it began", private: ["root": .text(root.path)])
 let store = try Store(FileSlot(root.appending(path: "wanted.json")), initial: Wanted())
 try store.set(Wanted(folders: ["music", "photos"]))
 
 let shown = Latest(Shown<[String]>.loading(until: .now + 5))
 
 /// Makes the stored wish true, again and again, and says what came of it.
-let keeper = work(quiet: .seconds(5)) { run in
+let keeper = work("keeper", quiet: .seconds(5)) { run in
     let folders = Folders(home: root.appending(path: "folders"))
     while true {
         run.alive()
@@ -107,3 +110,6 @@ let listed = try await Program("ls", ["folders"], directory: root).run(within: .
 print(listed.replacing("\n", with: ", "))
 #endif
 await keeper.stop(within: .seconds(1))
+await Log.flush(within: .seconds(1))
+// What a person can send to whoever repairs the program.
+print(try await log.shared(), terminator: "")

@@ -15,7 +15,7 @@ Data is stored as `{ "version": 2, "data": … }`, and a type cannot be stored w
 - Older data is brought forward one version at a time. A missing step is a failure, not a guess.
 - Newer data is refused and left alone, because the person went back to an older build and will return to the newer one.
 - Valid JSON without a version is version 0, so that an app can adopt this rule without losing what it stored before.
-- Data that cannot be read is moved aside under another name and reported, and the program starts from its initial value. It is never overwritten, because it may be the only copy.
+- Data that cannot be read is moved aside under another name and [recorded](log.md), and the program starts from its initial value. It is never overwritten, because it may be the only copy.
 - One program owns a stored value. A save that finds something else than what it last read or wrote is refused, because another program, often another version of the same one, put it there. The program opens the value again and decides. When it finds nothing, it saves, because there is nothing to lose.
 
 The same holds for a database, which keeps its version inside. It is brought forward one version at a time, and each step is saved together with its number, so that a crash in between repeats a step or skips none. A database of a newer version is refused and stays where it is. Another process may do the same steps at the same time, so the version is read again before each one.

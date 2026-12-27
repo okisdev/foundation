@@ -16,7 +16,7 @@ use tokio::{
     time::{Instant, sleep, sleep_until, timeout},
 };
 
-use crate::{Call, Failure, Kind, backoff};
+use crate::{Call, Failure, Kind, backoff, log};
 
 const RESTARTS: u32 = 5;
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
@@ -78,7 +78,7 @@ pub enum Status {
 /// # use foundation::{Failure, Work};
 /// # async fn sync() -> Result<(), Failure> { Ok(()) }
 /// # #[tokio::main(flavor = "current_thread")] async fn main() {
-/// let worker = Work::new(Duration::from_secs(60)).start(|run| async move {
+/// let worker = Work::new("sync", Duration::from_secs(60)).start(|run| async move {
 ///     loop {
 ///         run.alive();
 ///         sync().await?;
@@ -94,6 +94,7 @@ pub enum Status {
 #[derive(Clone, Debug)]
 #[must_use = "work does nothing until it starts"]
 pub struct Work {
+    name: String,
     quiet: Duration,
     restarts: u32,
     needs: Vec<Need>,
@@ -122,7 +123,7 @@ struct Gap {
 /// # use foundation::{Failure, Work, work::need};
 /// # #[tokio::main(flavor = "current_thread")] async fn main() {
 /// let (network, online) = need();
-/// let worker = Work::new(Duration::from_secs(60)).needs(online).start(|run| async move {
+/// let worker = Work::new("sync", Duration::from_secs(60)).needs(online).start(|run| async move {
 ///     run.stopping().await;
 ///     Ok(())
 /// });
@@ -157,9 +158,10 @@ impl Presence {
 }
 
 impl Work {
-    /// Work that gives a sign of life at least this often.
-    pub fn new(quiet: Duration) -> Self {
+    /// Work that gives a sign of life at least this often. The [`log`] says under this name when it fails.
+    pub fn new(name: impl Into<String>, quiet: Duration) -> Self {
         Self {
+            name: name.into(),
             quiet,
             restarts: RESTARTS,
             needs: Vec::new(),
@@ -353,6 +355,7 @@ async fn supervise<F, R>(
     R: Future<Output = Result<(), Failure>> + Send + 'static,
 {
     let Work {
+        name,
         quiet,
         restarts: most,
         needs,
@@ -417,6 +420,14 @@ async fn supervise<F, R>(
             restarts = 0;
         }
         let gave_up = restarts >= most;
+        if gave_up {
+            log::error(&name, "it failed too often and was given up")
+        } else {
+            log::warning(&name, "it failed and starts again")
+        }
+        .with("restarts", restarts)
+        .failure(&failure)
+        .write();
         status.send_replace(if gave_up {
             Status::Failed { restarts, failure }
         } else {

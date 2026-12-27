@@ -1,9 +1,17 @@
-use std::{fmt, io, time::Duration};
+use std::{
+    fmt,
+    hash::{BuildHasher, RandomState},
+    io,
+    time::Duration,
+};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::code::{Code, Codes};
+use crate::{
+    code::{Code, Codes},
+    log,
+};
 
 pub(crate) const LONGEST_REASON: usize = 2000;
 
@@ -53,6 +61,9 @@ pub struct Failure {
     /// What the app wants to tell a person about it.
     #[serde(flatten)]
     pub code: Option<Code>,
+    /// The name under which the log of a service holds the whole of it, when this is only a part. A person can show it to the one who repairs the program.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     #[serde(skip)]
     pub(crate) retry_after: Option<Duration>,
     /// Nobody chose its words for others to read.
@@ -70,6 +81,7 @@ struct Arrived {
     about: Option<Value>,
     code: Option<Value>,
     with: Option<Value>,
+    id: Option<Value>,
 }
 
 impl From<Arrived> for Failure {
@@ -85,6 +97,7 @@ impl From<Arrived> for Failure {
                 .about
                 .and_then(|about| About::deserialize(about).ok()),
             code,
+            id: arrived.id.and_then(|id| String::deserialize(id).ok()),
             ..Self::new(arrived.kind, arrived.reason)
         }
     }
@@ -123,6 +136,7 @@ impl Failure {
             attempts: 0,
             about: None,
             code: None,
+            id: None,
             retry_after: None,
             raw: false,
         }
@@ -200,6 +214,8 @@ impl Failure {
     /// What is left of it for somebody outside of this service. Use it before a [`View`](crate::View) that leaves the service takes the failure.
     ///
     /// A failure that names a peer is the failure of that peer, and an error of the system was not written for others. Of both only the kind is told.
+    ///
+    /// Whatever is held back goes to the [`log`](crate::log), under the `id` that the result has. So tell a failure once, and hand on what comes out of it: telling that again changes and records nothing.
     pub fn told(&self) -> Self {
         let is_ours = self.peer.is_empty() && !self.raw;
         let kind = match self.kind {
@@ -213,19 +229,41 @@ impl Failure {
             Kind::Broken | Kind::Cancelled => false,
             Kind::Timeout | Kind::Refused | Kind::TooLarge => true,
         };
-        let code = self.code.clone();
-        match (is_ours, is_whole) {
-            (true, true) => Self {
+        let code = self.code.clone().filter(|_| is_ours);
+        if is_ours && is_whole {
+            return Self {
                 about: self.about,
                 code,
+                id: self.id.clone(),
                 ..Self::new(kind, self.reason.clone())
-            },
-            (true, false) => Self {
-                code,
-                ..Self::new(kind, "")
-            },
-            _ => Self::new(kind, ""),
+            };
         }
+        let told = Self {
+            code,
+            ..Self::new(kind, "")
+        };
+        if kind == Kind::Cancelled {
+            return told;
+        }
+        let id = self.id.clone().unwrap_or_else(new_id);
+        let told = Self {
+            id: Some(id.clone()),
+            ..told
+        };
+        if *self != told {
+            let begin = match self.kind {
+                Kind::Timeout | Kind::Unavailable => log::warning,
+                _ => log::error,
+            };
+            let whole = Self {
+                id: Some(id),
+                ..self.clone()
+            };
+            begin("service", "somebody was told less than this")
+                .failure(&whole)
+                .write();
+        }
+        told
     }
 
     /// Whether it is an error of the system, whose words may tell too much.
@@ -268,6 +306,19 @@ impl Failure {
         }
         self
     }
+}
+
+/// Eight letters and digits, without those that are taken for one another.
+fn new_id() -> String {
+    const SIGNS: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
+    let mut rest = RandomState::new().hash_one(0);
+    let count = SIGNS.len() as u64;
+    let mut sign = || {
+        let sign = SIGNS[(rest % count) as usize];
+        rest /= count;
+        char::from(sign)
+    };
+    (0..8).map(|_| sign()).collect()
 }
 
 impl fmt::Display for Failure {

@@ -35,7 +35,7 @@ const loop = async ({ signal, alive }: { signal: AbortSignal; alive: () => void 
 
 test("work ends in the background and starts again in front of a person", async () => {
   const phone = new Phone();
-  const worker = work({ quiet: 1000, needs: [foreground(phone)] }, loop);
+  const worker = work("test", { quiet: 1000, needs: [foreground(phone)] }, loop);
   phone.turn("inactive");
   await vi.advanceTimersByTimeAsync(500);
   expect(worker.status).toEqual({ state: "running", restarts: 0 });
@@ -51,7 +51,7 @@ test("work ends in the background and starts again in front of a person", async 
 
 test("work rests without a network and is there again with it", async () => {
   const phone = new Phone();
-  const worker = work({ quiet: 1000, needs: [network(phone)] }, loop);
+  const worker = work("test", { quiet: 1000, needs: [network(phone)] }, loop);
   await vi.advanceTimersByTimeAsync(500);
   expect(worker.status).toEqual({ state: "running", restarts: 0 });
   phone.emit("network", { isConnected: false });
