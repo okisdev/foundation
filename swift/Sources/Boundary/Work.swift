@@ -13,7 +13,7 @@ private let looks = 4
 /// Starts work, and starts it again when a run fails or goes silent.
 ///
 /// ```swift
-/// let sync = work(quiet: .seconds(60), needs: [.network()]) { run in
+/// let sync = work("sync", quiet: .seconds(60), needs: [.network()]) { run in
 ///     while true {
 ///         run.alive()
 ///         try await store.sync()
@@ -25,18 +25,20 @@ private let looks = 4
 /// A run is asked to end by cancelling its task. Swift cannot end one that ignores that. Such a run is left behind, and nothing it does afterwards counts. A trap, such as an index out of range, ends the whole program, so nothing in it can start the work again.
 ///
 /// - Parameters:
+///   - name: What the program calls it. A record of its failures begins with it, see ``Log``.
 ///   - quiet: The longest silence that its owner accepts.
 ///   - restarts: How many restarts in a row are allowed. `.max` fits work that only follows something that can be away for hours, such as a server.
 ///   - needs: While one of these is missing, the work rests. When it is back, the work starts at once with a count of zero, also after it was given up.
 public func work(
-    quiet: Duration, restarts: Int = 5, needs: [Need] = [],
+    _ name: String, quiet: Duration, restarts: Int = 5, needs: [Need] = [],
     _ body: @escaping @Sendable (Worker.Run) async throws -> Void
 ) -> Worker {
     precondition(quiet > .zero && restarts >= 0, "work needs a silence above zero and no negative restarts")
-    return Worker(Plan(quiet: quiet, restarts: restarts, needs: needs, body: body))
+    return Worker(Plan(name: name, quiet: quiet, restarts: restarts, needs: needs, body: body))
 }
 
 private struct Plan: Sendable {
+    let name: String
     let quiet: Duration
     let restarts: Int
     let needs: [Need]
@@ -190,6 +192,14 @@ private final class Supervisor: Sendable {
             let gaveUp = restarts >= plan.restarts
             latest.set(
                 gaveUp ? .failed(restarts: restarts, failure) : .waiting(restarts: restarts, failure))
+            if gaveUp {
+                Log.error(
+                    plan.name, "it failed too often and was given up", with: ["restarts": .number(restarts)],
+                    failure: failure)
+            } else {
+                Log.warning(
+                    plan.name, "it failed and starts again", with: ["restarts": .number(restarts)], failure: failure)
+            }
             if gaveUp, plan.needs.isEmpty { return }
             restarts += 1
             waits += 1

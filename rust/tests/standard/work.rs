@@ -134,7 +134,7 @@ async fn workers() {
     for (name, case) in cases::<WorkerCase>("work", "worker") {
         let runs = Arc::new(AtomicU32::new(0));
         let alive = Arc::new(AtomicU32::new(0));
-        let mut work = Work::new(Duration::from_millis(case.quiet));
+        let mut work = Work::new("work", Duration::from_millis(case.quiet));
         if let Some(restarts) = case.restarts {
             work = work.restarts(restarts);
         }
@@ -196,7 +196,9 @@ async fn workers() {
 #[tokio::test(start_paused = true)]
 async fn a_closure_that_panics_before_it_has_a_future_is_seen() {
     let broken = |_: Run| -> Ready<Result<(), Failure>> { panic!("no such file") };
-    let worker = Work::new(Duration::from_secs(1)).restarts(1).start(broken);
+    let worker = Work::new("work", Duration::from_secs(1))
+        .restarts(1)
+        .start(broken);
     sleep(Duration::from_secs(1)).await;
     let expected = Status::Failed {
         restarts: 1,
@@ -208,7 +210,7 @@ async fn a_closure_that_panics_before_it_has_a_future_is_seen() {
 #[tokio::test(start_paused = true)]
 async fn a_need_that_nobody_reports_on_any_more_stays_as_it_was() {
     let (presence, need) = need();
-    let worker = Work::new(Duration::from_secs(1))
+    let worker = Work::new("work", Duration::from_secs(1))
         .needs(need)
         .start(|run| async move {
             loop {
@@ -226,7 +228,7 @@ async fn a_gap_that_nobody_saw_brings_back_work_that_was_given_up() {
     let (presence, need) = need();
     let runs = Arc::new(AtomicU32::new(0));
     let counted = runs.clone();
-    let worker = Work::new(Duration::from_secs(1))
+    let worker = Work::new("work", Duration::from_secs(1))
         .restarts(0)
         .needs(need)
         .start(move |run| {
@@ -252,7 +254,7 @@ async fn a_gap_that_nobody_saw_brings_back_work_that_was_given_up() {
 async fn a_silent_run_has_ended_before_the_next_one_starts() {
     let alive = Arc::new(AtomicU32::new(0));
     let most = Arc::new(AtomicU32::new(0));
-    let worker = Work::new(Duration::from_secs(1)).start({
+    let worker = Work::new("work", Duration::from_secs(1)).start({
         let (alive, most) = (alive.clone(), most.clone());
         move |_| {
             let now = alive.fetch_add(1, Ordering::Relaxed) + 1;

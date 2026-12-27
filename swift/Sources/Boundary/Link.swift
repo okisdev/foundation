@@ -12,10 +12,10 @@ private let farewell = Duration.seconds(1)
 
 /// A connection that stays open while both sides ask, answer and tell each other things. Letting go of it ends it.
 ///
-/// It does not come back by itself. Open it inside of ``work(quiet:restarts:needs:_:)``, which opens it again:
+/// It does not come back by itself. Open it inside of ``work(_:quiet:restarts:needs:_:)``, which opens it again:
 ///
 /// ```swift
-/// let sync = work(quiet: .seconds(90), restarts: .max, needs: [.network()]) { run in
+/// let sync = work("sync", quiet: .seconds(90), restarts: .max, needs: [.network()]) { run in
 ///     let link = try await Link(
 ///         "the server", over: WebSocketWire(URLRequest(url: url), limit: 1_000_000), versions: [1],
 ///         within: .seconds(10), quiet: .seconds(30),

@@ -6,7 +6,7 @@ Work is anything that goes on without someone waiting for it: a sync, a watcher,
 
 ### work.1 Work has an owner and ends with it
 
-Nothing runs detached. The owner holds a handle, and letting go of the handle ends the work. Stopping asks first, waits as long as the owner allows, and then ends it by force. When it returns, the work has ended, so that nothing it held is used twice.
+Nothing runs detached. The work has a name, under which a [log](log.md) says what became of it. The owner holds a handle, and letting go of the handle ends the work. Stopping asks first, waits as long as the owner allows, and then ends it by force. When it returns, the work has ended, so that nothing it held is used twice.
 
 ### work.2 Work that dies is started again, and says so when it cannot be
 

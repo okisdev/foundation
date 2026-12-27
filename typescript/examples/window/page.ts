@@ -25,7 +25,7 @@ function show(next: View<string[]>): void {
 }
 
 /** Follows the folders. A page that is loaded again begins with what is true now. */
-const following = work({ quiet: 30_000, restarts: Infinity }, async ({ signal, alive }) => {
+const following = work("folders", { quiet: 30_000, restarts: Infinity }, async ({ signal, alive }) => {
   let seen: number | undefined;
   while (!signal.aborted) {
     const next = await app("folders.follow", { input: seen, within: 20_000, signal });

@@ -4,7 +4,7 @@ import Synchronization
 ///
 /// ```swift
 /// let sync = Need()
-/// let worker = work(quiet: .seconds(60), needs: [sync, .network()]) { run in … }
+/// let worker = work("sync", quiet: .seconds(60), needs: [sync, .network()]) { run in … }
 /// sync.isMissing(Failure(.unavailable, "sync is turned off", code: Problem.syncOff))
 /// sync.isThere()
 /// ```

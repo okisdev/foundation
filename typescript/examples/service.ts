@@ -15,6 +15,7 @@ import {
   codes,
   Failure,
   type FailureData,
+  log,
   meaning,
   openStore,
   request,
@@ -23,14 +24,14 @@ import {
   work,
   type World,
 } from "@okisdev/foundation";
-import { fileSlot } from "@okisdev/foundation/node";
+import { fileLog, fileSlot } from "@okisdev/foundation/node";
 import { told } from "@okisdev/foundation/service";
 
 /** What the service tells people. Its clients know the same codes, and have the words in each language. */
 const known = codes({ in_the_way: { name: "text" } });
 
 function words(failure: FailureData): string {
-  return meaning(failure, known, {
+  const text = meaning(failure, known, {
     codes: { in_the_way: ({ name }) => `Something else is called ${name}. Move it away.` },
     denied: () => "Sign in to see the folders.",
     busy: () => "That was too often. Wait a moment.",
@@ -41,6 +42,7 @@ function words(failure: FailureData): string {
     broken: () => "Something is wrong with the service.",
     cancelled: () => "It was cancelled.",
   });
+  return failure.id === undefined ? text : `${text} If it happens again, tell us this number: ${failure.id}`;
 }
 
 interface Wanted {
@@ -60,6 +62,9 @@ const FORMAT = {
 const root = await mkdtemp(join(tmpdir(), "foundation-"));
 const home = join(root, "folders");
 const slot = fileSlot(join(root, "wanted.json"));
+const kept = fileLog(join(root, "service.log"), { size: 1024 * 1024 });
+log.to(kept);
+log.info("service", "it starts", { private: { root } });
 
 const folders: World<true> = {
   list: async () => {
@@ -84,7 +89,7 @@ await (await openStore(slot, FORMAT)).set({ folders: ["music", "photos"] });
 let shown: View<string[]> = { state: "loading", until: Date.now() + 5000 };
 
 /** Makes the stored wish true, again and again, and says what came of it. */
-const keeper = work({ quiet: 5000 }, async ({ signal, alive }) => {
+const keeper = work("folders", { quiet: 5000 }, async ({ signal, alive }) => {
   while (!signal.aborted) {
     alive();
     try {
@@ -129,5 +134,6 @@ try {
 } finally {
   await keeper.stop(1000);
   server.close();
+  await log.flush(1000);
   await rm(root, { recursive: true });
 }

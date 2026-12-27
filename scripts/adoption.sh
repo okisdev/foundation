@@ -53,11 +53,13 @@ EOF
 
 pub async fn around() -> std::io::Result<tokio::net::UnixStream> {
     std::fs::write("state.json", "{}")?;
+    eprintln!("around");
     tokio::net::UnixStream::connect("app.sock").await
 }
 EOF
   refuses 'attempt.unix(path)' cargo clippy --quiet -- -D warnings
   refuses 'use `Store`' cargo clippy --quiet -- -D warnings
+  refuses 'use `log' cargo clippy --quiet -- -D warnings
   echo "rust: adopted"
 }
 
@@ -147,6 +149,7 @@ EOF
   refuses_line 'Use `connect`' 'import { ipcRenderer } from "electron"; export const around = () => ipcRenderer.invoke("save");'
   refuses_line 'Use `serve`' 'import { ipcMain } from "electron"; ipcMain.handle("save", () => 1);'
   refuses_line 'with `textSlot`' 'localStorage.setItem("a", "b"); export {};'
+  refuses_line 'Use `log`' 'console.error("around"); export {};'
   refuses_line 'Use `openLogin`' 'import { createLoginKeeper } from "authical/keeper"; export const around = createLoginKeeper;'
   refuses_line 'no-floating-promises' 'const later = async () => {}; later(); export {};'
   printf '%s\n' 'import { createServer } from "node:http"; import { readFile } from "node:fs/promises"; export const allowed = [createServer, readFile];' >around.ts
@@ -208,6 +211,7 @@ EOF
   refuses_line 'inside `call`' 'func around() { NWConnection(host: "a", port: 1, using: .tcp).start(queue: .main) }'
   refuses_line 'Use `Store`' 'func around(_ url: URL) throws { try Data().write(to: url, options: .atomic) }'
   refuses_line 'with `KeychainSlot`' 'func around(_ item: CFDictionary) { SecItemAdd(item, nil) }'
+  refuses_line 'Use `Log`' 'func around() { NSLog("around") }'
   refuses_line 'Use `work`' 'func around() { Task { while true { try? await sync() } } }'
   refuses_line 'Use `work`' 'func around() { Task { while true { try? await sync() } } }
 func other() { continuation.finish() }'

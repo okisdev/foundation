@@ -96,7 +96,9 @@ func worker(_ one: Case<WorkerCase>) async throws {
             return need
         }
         let (runs, alive) = (Counter(), Counter())
-        var worker: Worker? = work(quiet: .milliseconds(given.quiet), restarts: given.restarts ?? 5, needs: needs) {
+        var worker: Worker? = work(
+            "test", quiet: .milliseconds(given.quiet), restarts: given.restarts ?? 5, needs: needs
+        ) {
             run in
             let step = given.runs[min(runs.add(1), given.runs.count) - 1]
             alive.add(1)
@@ -146,7 +148,7 @@ final class Counter: Sendable {
 
 @Test func `between two runs the reason is visible`() async throws {
     let status = try await Simulation.run { clock in
-        let worker = work(quiet: .seconds(1)) { _ in throw URLError(.notConnectedToInternet) }
+        let worker = work("test", quiet: .seconds(1)) { _ in throw URLError(.notConnectedToInternet) }
         try await clock.sleep(.milliseconds(40))
         return worker.status
     }
@@ -158,7 +160,7 @@ final class Counter: Sendable {
     try await Simulation.run { clock in
         let step = WorkerCase.Step(
             after: nil, every: nil, fail: nil, crash: nil, silent: nil, finish: nil, ignoresStop: true)
-        let worker = work(quiet: .seconds(1)) { try await perform(step, $0, clock) }
+        let worker = work("test", quiet: .seconds(1)) { try await perform(step, $0, clock) }
         try await clock.sleep(.seconds(1))
         let started = clock.now
         #expect(await worker.stop(within: .milliseconds(500)) == .forced)
@@ -172,7 +174,7 @@ final class Counter: Sendable {
     try await Simulation.run { clock in
         let (alive, runs) = (Counter(), Counter())
         let most = Mutex(0)
-        let worker = work(quiet: .seconds(1)) { _ in
+        let worker = work("test", quiet: .seconds(1)) { _ in
             runs.add(1)
             let now = alive.add(1)
             defer { alive.add(-1) }
@@ -192,7 +194,7 @@ final class Counter: Sendable {
 @Test func `a gap that nobody saw brings back work that was given up`() async throws {
     try await Simulation.run { clock in
         let (need, runs) = (Need(), Counter())
-        let worker = work(quiet: .seconds(1), restarts: 0, needs: [need]) { run in
+        let worker = work("test", quiet: .seconds(1), restarts: 0, needs: [need]) { run in
             if runs.add(1) == 1 { throw Failure(.unavailable, "no route to host") }
             while true {
                 run.alive()

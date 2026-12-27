@@ -250,7 +250,7 @@ pub struct Terms {
 ///
 /// # #[cfg(unix)]
 /// # fn follow(socket: PathBuf) -> foundation::work::Worker {
-/// Work::new(Duration::from_secs(60)).restarts(u32::MAX).start(move |run| {
+/// Work::new("link", Duration::from_secs(60)).restarts(u32::MAX).start(move |run| {
 ///     let socket = socket.clone();
 ///     async move {
 ///         let call = Call::to("daemon", Duration::from_secs(5));

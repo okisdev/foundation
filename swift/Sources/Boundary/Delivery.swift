@@ -62,7 +62,7 @@ public protocol Shelf<Item>: Sendable {
 /// ```
 ///
 /// - Parameters:
-///   - peer: Who gets them, in words a person knows. The failure of a try names it.
+///   - peer: Who gets them. The failure of a try names it, and so does the record of a parcel that is given up, see ``Log``.
 ///   - within: How long one try may take.
 ///   - lasts: How long a parcel is tried in all.
 ///   - send: Returns once the parcel has arrived.
@@ -88,7 +88,7 @@ public func deliver<Place: Shelf>(
             if parcel.isUnderWay, now > end {
                 // It ended its program, and there is no time left to find out whether it does so again.
                 parcel.lose(Failure(.broken, "the program ended while it was sent").by(peer, attempts: tries))
-                _ = try await shelf.save(parcel, ifTries: tries)
+                if try await shelf.save(parcel, ifTries: tries) { parcel.recordLoss(peer) }
                 continue
             }
             let before = parcel
@@ -121,7 +121,7 @@ public func deliver<Place: Shelf>(
                 } else {
                     parcel.failure = error.stored
                 }
-                _ = try await shelf.save(parcel, ifTries: parcel.tries)
+                if try await shelf.save(parcel, ifTries: parcel.tries), parcel.isLost { parcel.recordLoss(peer) }
                 continue
             }
             try await shelf.remove(parcel.id, ifTries: parcel.tries)
@@ -135,6 +135,13 @@ extension Parcel {
     fileprivate mutating func lose(_ failure: Failure) {
         (isLost, isUnderWay) = (true, false)
         self.failure = failure.stored
+    }
+
+    /// Only by the one who saved that it is lost, so that it is recorded once.
+    fileprivate func recordLoss(_ peer: String) {
+        Log.error(
+            peer, "it was never delivered", with: ["tries": .number(tries)], private: ["id": .text(id)],
+            failure: failure)
     }
 
     /// Lets a parcel that was given up wait again, with its full time.

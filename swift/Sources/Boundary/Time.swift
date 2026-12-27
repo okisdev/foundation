@@ -24,7 +24,7 @@ enum Time {
     static func sleep(_ time: Duration) async throws { try await ticker.sleep(time) }
 }
 
-private struct Real: Ticker {
+struct Real: Ticker {
     private static let start = ContinuousClock.now
 
     var now: Duration { Self.start.duration(to: .now) }

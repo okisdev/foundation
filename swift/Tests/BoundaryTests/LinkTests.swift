@@ -359,7 +359,7 @@ private final class HeldWire: Wire {
     try await Simulation.run { simulation in
         let hello: JSON = ["hello": ["versions": [1], "quiet": 30_000]]
         let opened = Counter()
-        let worker = work(quiet: .seconds(2), restarts: .max) { run in
+        let worker = work("test", quiet: .seconds(2), restarts: .max) { run in
             let start = Time.now.milliseconds
             let first = opened.add(1) == 1
             let steps: [JSON] = (0..<10).map {

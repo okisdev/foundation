@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { Failure, type FailureData, type Need, Queue, type Run, type Status, work } from "../src/index.ts";
+import {
+  Failure,
+  type FailureData,
+  type LogRecord,
+  type Need,
+  Queue,
+  type Run,
+  type Status,
+  work,
+} from "../src/index.ts";
 import {
   cases,
   type ExpectedFailure,
@@ -107,7 +116,7 @@ cases<WorkerCase>(
     let running = 0;
     const needs = missing.map(needOf);
     const options = { quiet, needs, ...(restarts === undefined ? {} : { restarts }) };
-    const worker = work(options, async (run) => {
+    const worker = work("test", options, async (run) => {
       const step = runs[started++] ?? runs.at(-1)!;
       running++;
       await perform(step, run).finally(() => running--);
@@ -148,7 +157,7 @@ cases<WorkerCase>(
 test("a run that ignores the request is left behind and changes nothing afterwards", async () => {
   const changes: Status[] = [];
   let finish = () => {};
-  const worker = work({ quiet: 1000 }, () => new Promise((resolve) => (finish = resolve)));
+  const worker = work("test", { quiet: 1000 }, () => new Promise((resolve) => (finish = resolve)));
   worker.subscribe((status) => changes.push(status));
   const { value, took } = await onVirtualClock(outcome(worker.stop(500)));
   expect(value).toBe("forced");
@@ -168,7 +177,7 @@ test("a run that went silent has cleaned up before the next one starts", async (
     await pause(500);
     holding--;
   };
-  const worker = work({ quiet: 1000 }, hold);
+  const worker = work("test", { quiet: 1000 }, hold);
   await vi.advanceTimersByTimeAsync(2000);
   expect(worker.status).toEqual({ state: "running", restarts: 1 });
   expect([holding, most]).toEqual([1, 1]);
@@ -179,7 +188,7 @@ test("a run that went silent has cleaned up before the next one starts", async (
 
 test("what a run started ends with it", async () => {
   const signals: AbortSignal[] = [];
-  const worker = work({ quiet: 1000, restarts: 1 }, async ({ signal }) => {
+  const worker = work("test", { quiet: 1000, restarts: 1 }, async ({ signal }) => {
     signals.push(signal);
     throw new Error("no route");
   });
@@ -189,13 +198,13 @@ test("what a run started ends with it", async () => {
 });
 
 test("a number of restarts that is not one is a mistake in the program", () => {
-  expect(() => work({ quiet: 1000, restarts: Number.NaN }, async () => {})).toThrow(RangeError);
+  expect(() => work("test", { quiet: 1000, restarts: Number.NaN }, async () => {})).toThrow(RangeError);
 });
 
 test("a listener that throws ends neither the supervision nor the program, and is reported", async () => {
   const reported = vi.spyOn(console, "error").mockImplementation(() => {});
   const mistake = new Error("a mistake in the listener");
-  const worker = work({ quiet: 1000, restarts: 1 }, () => Promise.reject(new Error("no route")));
+  const worker = work("test", { quiet: 1000, restarts: 1 }, () => Promise.reject(new Error("no route")));
   worker.subscribe(() => {
     throw mistake;
   });
@@ -204,13 +213,17 @@ test("a listener that throws ends neither the supervision nor the program, and i
   });
   await vi.advanceTimersByTimeAsync(1000);
   expect(worker.status).toMatchObject({ state: "failed", restarts: 1, failure: { reason: "no route" } });
-  expect(new Set(reported.mock.calls.flat())).toEqual(new Set([mistake]));
+  const lines = reported.mock.calls.map(([line]) => JSON.parse(line as string) as LogRecord);
+  const mistakes = lines.filter(({ says }) => says === "what follows its status failed");
+  expect(mistakes).toHaveLength(6);
+  expect(mistakes[0]!.failure).toMatchObject({ kind: "broken", reason: "a mistake in the listener" });
+  expect(mistakes[0]!.private!["stack"]).toContain("work.test.ts");
   reported.mockRestore();
 });
 
 test("a run that went silent is told through its signal", async () => {
   const signals: AbortSignal[] = [];
-  const worker = work({ quiet: 1000 }, ({ signal }) => {
+  const worker = work("test", { quiet: 1000 }, ({ signal }) => {
     signals.push(signal);
     return new Promise(() => {});
   });
@@ -330,7 +343,7 @@ test("a need that cannot say whether it is there counts as missing", async () =>
       return () => listeners.delete(listener);
     },
   };
-  const worker = work({ quiet: 1000, needs: [need] }, (run) => perform({}, run));
+  const worker = work("test", { quiet: 1000, needs: [need] }, (run) => perform({}, run));
   expect(worker.status).toMatchObject({
     state: "resting",
     failure: { reason: "the radio does not answer" },
@@ -347,7 +360,7 @@ test("a run that has to rest has cleaned up before the next one starts", async (
   let holding = 0;
   let most = 0;
   const need = needOf({ from: 1000, to: 1100, failure: { kind: "unavailable", reason: "no network" } });
-  const worker = work({ quiet: 60_000, needs: [need] }, async ({ signal }) => {
+  const worker = work("test", { quiet: 60_000, needs: [need] }, async ({ signal }) => {
     most = Math.max(most, ++holding);
     await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
     await pause(500);
@@ -374,7 +387,7 @@ test("a run that is left behind lets go of what it needs", async () => {
       };
     },
   };
-  const worker = work({ quiet: 1000, needs: [watched] }, () => new Promise(() => {}));
+  const worker = work("test", { quiet: 1000, needs: [watched] }, () => new Promise(() => {}));
   await vi.advanceTimersByTimeAsync(100);
   expect(listening).toBe(1);
   expect(await onVirtualClock(worker.stop(100))).toBe("forced");
@@ -396,7 +409,7 @@ test("a need that cannot be watched is a failure that everyone can see", async (
       throw new TypeError("addListener is not a function");
     },
   };
-  const worker = work({ quiet: 1000, needs: [good, bad] }, async () => {});
+  const worker = work("test", { quiet: 1000, needs: [good, bad] }, async () => {});
   await vi.advanceTimersByTimeAsync(10);
   expect(worker.status).toMatchObject({
     state: "failed",
@@ -422,7 +435,7 @@ test("a gap that is over at once ends the wait for the next try too", async () =
     },
   };
   let runs = 0;
-  const worker = work({ quiet: 1000, restarts: 1, needs: [need] }, async (run) => {
+  const worker = work("test", { quiet: 1000, restarts: 1, needs: [need] }, async (run) => {
     if (++runs < 3) throw new Error("no route to host");
     await perform({}, run);
   });

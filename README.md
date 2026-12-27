@@ -15,6 +15,7 @@ A call without a deadline hangs. A task that dies in the background stays dead. 
 | [Link](standard/link.md) | Whether both ends understand each other, when a silent connection has ended, and what was missed | `Link` | `openLink` | `Link` |
 | [Delivery](standard/delivery.md) | What still has to arrive, and what never did | `delivery::deliver`, `Outbox` | `deliver`, `openOutbox`, `periods` | `deliver`, `Outbox`, `periods` |
 | [Service](standard/service.md) | Who may ask, how much and how often, and what they hear | `service` | `/service` | |
+| [Log](standard/log.md) | What happened when nobody was there, and what of it may leave the machine | `log`, `log::File` | `log`, and `fileLog` in `/node` | `Log`, `FileLog` |
 | [View](standard/view.md) | What a person sees meanwhile, and how a window or a client stays up to date | `View`, `Latest` | `View`, `view`, `Latest` | `Shown`, `Latest` |
 
 [CI](standard/ci.md) decides what is proven before a change is merged and before a version reaches people, and how long that takes. It is the same for every language: [two shared workflows](#check-and-release-it).
@@ -95,6 +96,12 @@ parent_config: https://raw.githubusercontent.com/okisdev/foundation/v0.0.4/swift
 ### What a person reads
 
 A failure has a `reason` for the one who repairs the program, and a [code](standard/failure.md) for the person in front of it. Declare the codes of the app in one place that its service and its clients share, and let one function in each client find the words with `meaning`, in the string catalog or the message files that the app has already. It does not compile when it misses a code or a kind.
+
+### What happened when nobody was there
+
+Work that fails, a delivery that is given up, a stored value that cannot be read, and whatever a service keeps from the one who asked are in the [log](standard/log.md) by themselves. Say once at the start where it goes: into a file with a largest size, or into a place of the app, such as the one that its other packages write to. Until then it goes where the platform shows errors.
+
+An app adds what else it wants to know in the same way, and says of each value whether it can name a person. A report that somebody sends holds only the others. A service gives a failure an `id` when it says less than it knows. Show it, and a person who asks for help can name the record.
 
 How an app looks is not decided here. A design system answers that, and shows a `View` with its own components.
 

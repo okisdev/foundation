@@ -31,6 +31,8 @@ public struct Failure: Error, Equatable, Sendable {
     public private(set) var about: About?
     /// What the app wants to tell a person. ``meaning(as:)`` reads it.
     public private(set) var code: Code?
+    /// The name under which a service recorded the whole failure, when it told only a part of it. Show it to the person, who can pass it on.
+    public private(set) var id: String?
     /// The least time to wait before trying again, when the peer named one. It stays in this program and is not part of the JSON.
     public private(set) var retryAfter: Duration?
 
@@ -81,9 +83,17 @@ public struct Failure: Error, Equatable, Sendable {
         return coded
     }
 
+    /// The same failure under the name of its record.
+    func named(_ id: String?) -> Failure {
+        var named = self
+        named.id = id
+        return named
+    }
+
     /// The same failure with another reason.
     func because(_ reason: String) -> Failure {
-        Failure(kind, reason, about: about, retryAfter: retryAfter).coded(code).by(peer, attempts: attempts)
+        Failure(kind, reason, about: about, retryAfter: retryAfter).coded(code).named(id)
+            .by(peer, attempts: attempts)
     }
 
     /// What is left of it once it was stored.
@@ -145,7 +155,7 @@ public struct Failure: Error, Equatable, Sendable {
 
 extension Failure: Codable {
     private enum Keys: CodingKey {
-        case kind, peer, reason, attempts, about
+        case kind, peer, reason, attempts, about, id
     }
 
     /// What a newer version says beside the first four, and this one cannot read, is left out.
@@ -156,6 +166,7 @@ extension Failure: Codable {
             about: try? fields.decode(About.self, forKey: .about))
         peer = try fields.decode(String.self, forKey: .peer)
         attempts = try fields.decode(Int.self, forKey: .attempts)
+        id = try? fields.decode(String.self, forKey: .id)
         code = try Code.beside(decoder)
     }
 
@@ -166,6 +177,7 @@ extension Failure: Codable {
         try fields.encode(reason, forKey: .reason)
         try fields.encode(attempts, forKey: .attempts)
         try fields.encodeIfPresent(about, forKey: .about)
+        try fields.encodeIfPresent(id, forKey: .id)
         try code?.encode(beside: encoder)
     }
 }

@@ -7,9 +7,9 @@
 import { mkdir, readdir, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import { Failure, Latest, openStore, type View, view, work, type World } from "@okisdev/foundation";
+import { Failure, Latest, log, openStore, type View, view, work, type World } from "@okisdev/foundation";
 import { awake, pageOf, serve } from "@okisdev/foundation/electron/main";
-import { fileSlot } from "@okisdev/foundation/node";
+import { fileLog, fileSlot } from "@okisdev/foundation/node";
 import { app, BrowserWindow, ipcMain, powerMonitor } from "electron";
 
 import { type AppCalls, told } from "./calls.ts";
@@ -38,6 +38,7 @@ const FORMAT = {
 await app.whenReady();
 const data = app.getPath("userData");
 const home = join(data, "folders");
+log.to(fileLog(join(data, "folders.log"), { size: 1024 * 1024 }));
 const store = await openStore(fileSlot(join(data, "wanted.json")), FORMAT);
 
 const folders: World<true> = {
@@ -54,7 +55,7 @@ const wanted = new Latest(store.value);
 const shown = new Latest<View<string[]>>(view.off(told.no_folders()));
 
 /** Makes the stored wish true, when it changes and every five seconds, and says what came of it. */
-const keeper = work({ quiet: 15_000, needs: [awake(powerMonitor)] }, async ({ signal, alive }) => {
+const keeper = work("folders", { quiet: 15_000, needs: [awake(powerMonitor)] }, async ({ signal, alive }) => {
   let seen: number | undefined;
   while (!signal.aborted) {
     alive();
@@ -99,11 +100,13 @@ serve<AppCalls>(
 );
 
 const load = () => window.loadFile(join(import.meta.dirname, "page.html"));
-const page = work({ quiet: 30_000 }, pageOf(window.webContents, { load, every: 10_000 }));
+const page = work("page", { quiet: 30_000 }, pageOf(window.webContents, { load, every: 10_000 }));
 page.subscribe((status) => {
   if (status.state === "failed") app.exit(1);
 });
 
 app.on("window-all-closed", () => {
-  void Promise.all([keeper.stop(1000), page.stop(1000)]).then(() => app.quit());
+  void Promise.all([keeper.stop(1000), page.stop(1000)])
+    .then(() => log.flush(1000))
+    .then(() => app.quit());
 });

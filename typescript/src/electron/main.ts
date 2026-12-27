@@ -141,7 +141,7 @@ export interface PageOptions {
  *
  * ```ts
  * const load = () => window.loadURL(address);
- * const page = work({ quiet: 30_000 }, pageOf(window.webContents, { load, every: 10_000 }));
+ * const page = work("page", { quiet: 30_000 }, pageOf(window.webContents, { load, every: 10_000 }));
  * ```
  */
 export function pageOf(page: WebContents, { load, every }: PageOptions): (run: Run) => Promise<void> {

@@ -14,6 +14,31 @@
     "no-restricted-properties": [
       "error",
       {
+        "object": "console",
+        "property": "debug",
+        "message": "Nobody finds it afterwards. Use `log`."
+      },
+      {
+        "object": "console",
+        "property": "error",
+        "message": "Nobody finds it afterwards. Use `log`."
+      },
+      {
+        "object": "console",
+        "property": "info",
+        "message": "Nobody finds it afterwards. Use `log`."
+      },
+      {
+        "object": "console",
+        "property": "trace",
+        "message": "Nobody finds it afterwards. Use `log`."
+      },
+      {
+        "object": "console",
+        "property": "warn",
+        "message": "Nobody finds it afterwards. Use `log`."
+      },
+      {
         "object": "globalThis",
         "property": "fetch",
         "message": "It has no deadline. Use `request`."

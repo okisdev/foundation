@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- an eleventh boundary, log: a failure is recorded once and by itself, where nobody gets the whole of it any more: work that starts again or is given up, a delivery that never arrives, a stored value that is set aside, and what a service keeps from the one who asked. recording never waits and never fails the program, a file stays within its size, and a report for others holds nothing that can name a person
+- a failure that a service cuts down has an `id`, and its log holds the whole failure under it
+- the lint points from `console.error`, `eprintln!`, `NSLog` and their like to the log
+- breaking: work has a name, as its first argument
 - a failure can have a `code` with values, for what the app wants to tell a person: `codes!` in rust, `codes` in typescript, an enum that is a `FailureCode` in swift. `meaning` finds what to say, first by the code, then by what the failure is about, then by its kind, and code that misses one does not compile. so every program shows a failure in the language of the person in front of it
 - `request` reads the code out of the answer of a service that uses this package, and a view that leaves a service can be cut down like an answer: `Failure::told` in rust, `told` in typescript
 - a 429 says by itself that the caller asked too often

@@ -52,6 +52,8 @@ export interface FailureData {
   readonly about?: About | undefined;
   readonly code?: string | undefined;
   readonly with?: Values | undefined;
+  /** The name under which the log of a service holds the whole of it. */
+  readonly id?: string | undefined;
 }
 
 export type About = "denied" | "busy";
@@ -68,6 +70,8 @@ export interface FailureDetails {
   /** What to tell a person, with the values `with` it. {@link codes} makes both. */
   code?: string | undefined;
   with?: Values | undefined;
+  /** The name of its record in a log, when it has one. */
+  id?: string | undefined;
   /** Says that its reason was written by the system or another package, and not for the one who asked a service. {@link Failure.from} says so. */
   raw?: boolean;
   cause?: unknown;
@@ -85,10 +89,11 @@ export class Failure extends Error implements FailureData {
   readonly about: About | undefined;
   readonly code: string | undefined;
   readonly with: Values | undefined;
+  readonly id: string | undefined;
   readonly raw: boolean;
 
   constructor(kind: Kind, reason: string, details: FailureDetails = {}) {
-    const { peer = "", attempts = 0, retryAfter, about, code, raw = false, cause } = details;
+    const { peer = "", attempts = 0, retryAfter, about, code, id, raw = false, cause } = details;
     const cut =
       reason.length > LONGEST_REASON ? Array.from(reason).slice(0, LONGEST_REASON).join("") : reason;
     super(peer ? `${peer}: ${cut}` : cut, cause === undefined ? undefined : { cause });
@@ -100,6 +105,7 @@ export class Failure extends Error implements FailureData {
     this.about = about;
     this.code = code;
     this.with = code === undefined || !Object.keys(details.with ?? {}).length ? undefined : details.with;
+    this.id = id;
     this.raw = raw;
   }
 
@@ -126,9 +132,9 @@ export class Failure extends Error implements FailureData {
   }
 
   #but(reason: string, change: FailureDetails): Failure {
-    const { peer, attempts, retryAfter, about, code, with: values, raw } = this;
+    const { peer, attempts, retryAfter, about, code, with: values, id, raw } = this;
     const cause = this.cause ?? this;
-    const same = { peer, attempts, about, code, with: values, raw, cause };
+    const same = { peer, attempts, about, code, with: values, id, raw, cause };
     return new Failure(this.kind, reason, {
       ...same,
       ...(retryAfter !== undefined && { retryAfter }),
@@ -143,7 +149,7 @@ export class Failure extends Error implements FailureData {
 
 /** What crosses to other programs, and is shown. */
 export function dataOf(failure: FailureData): FailureData {
-  const { kind, peer, reason, attempts, about, code, with: values } = failure;
+  const { kind, peer, reason, attempts, about, code, with: values, id } = failure;
   return {
     kind,
     peer,
@@ -152,6 +158,7 @@ export function dataOf(failure: FailureData): FailureData {
     ...(about && { about }),
     ...(code !== undefined && { code }),
     ...(values && { with: values }),
+    ...(id !== undefined && { id }),
   };
 }
 
@@ -207,7 +214,16 @@ const KINDS: readonly Kind[] = ["timeout", "unavailable", "refused", "too_large"
 /** Reads the JSON of a failure that another program sent, or nothing when it is none. */
 export function parseFailure(data: unknown): Failure | undefined {
   if (typeof data !== "object" || data === null) return undefined;
-  const { kind, peer, reason, attempts, about, code, with: values }: Record<string, unknown> = { ...data };
+  const {
+    kind,
+    peer,
+    reason,
+    attempts,
+    about,
+    code,
+    with: values,
+    id,
+  }: Record<string, unknown> = { ...data };
   if (typeof peer !== "string" || typeof reason !== "string" || typeof attempts !== "number")
     return undefined;
   const known = KINDS.find((one) => one === kind);
@@ -218,14 +234,20 @@ export function parseFailure(data: unknown): Failure | undefined {
       attempts,
       about: about === "denied" || about === "busy" ? about : undefined,
       ...parseCode(code, values),
+      id: typeof id === "string" ? id : undefined,
     })
   );
 }
 
-/** What a newer program says beside texts and numbers is left out. */
 export function parseCode(code: unknown, values: unknown): Code | undefined {
   if (typeof code !== "string") return undefined;
+  const known = parseValues(values);
+  return { code, ...(known && { with: known }) };
+}
+
+/** What a newer program says beside texts and numbers is left out. */
+export function parseValues(values: unknown): Values | undefined {
   const entries = isPlain(values) && !Array.isArray(values) ? Object.entries(values) : [];
   const known = entries.filter(([, value]) => typeof value === "string" || typeof value === "number");
-  return { code, ...(known.length > 0 && { with: Object.fromEntries(known) }) };
+  return known.length > 0 ? Object.fromEntries(known) : undefined;
 }

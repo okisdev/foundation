@@ -6,7 +6,7 @@
     reason = "a panic is how a test fails, and not every runner needs everything"
 )]
 
-use std::{collections::BTreeMap, fmt::Debug, path::Path, time::Duration};
+use std::{collections::BTreeMap, fmt::Debug, path::Path, process::Command, time::Duration};
 
 use foundation::{About, Code, Failure, Kind};
 use serde::{Deserialize, de::DeserializeOwned};
@@ -17,6 +17,30 @@ pub fn file(boundary: &str) -> BTreeMap<String, Value> {
         .join("../standard")
         .join(format!("{boundary}.json"));
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+}
+
+/// Whether this is the only test in its process. If not, it runs the test in one, because the place of the log is one for the whole process.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test binary runs itself, also on Windows"
+)]
+pub fn alone(test: &str) -> bool {
+    const ALONE: &str = "FOUNDATION_TEST_ALONE";
+    if std::env::var_os(ALONE).is_some() {
+        return true;
+    }
+    let done = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test])
+        .env(ALONE, "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&done.stdout);
+    assert!(
+        done.status.success() && said.contains("1 passed"),
+        "{said}{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    false
 }
 
 #[derive(Deserialize)]
@@ -101,6 +125,9 @@ impl Report {
                 .as_deref()
                 .map(|code| code_of(code, &expected.with));
             self.equal(name, "the code", actual.code.clone(), code);
+            if expected.id.is_some() {
+                self.equal(name, "the id", &actual.id, &expected.id);
+            }
         }
         if let (
             Some(actual),
@@ -137,6 +164,7 @@ pub struct Expected {
     pub code: Option<String>,
     #[serde(default)]
     pub with: Map<String, Value>,
+    pub id: Option<String>,
 }
 
 fn code_of(name: &str, with: &Map<String, Value>) -> Code {
@@ -154,12 +182,16 @@ pub struct Happened {
     pub code: Option<String>,
     #[serde(default)]
     pub with: Map<String, Value>,
+    pub peer: Option<String>,
+    pub id: Option<String>,
 }
 
 impl From<Happened> for Failure {
     fn from(happened: Happened) -> Self {
         let mut failure = Self::new(happened.kind, happened.reason);
         failure.about = happened.about;
+        failure.peer = happened.peer.unwrap_or_default();
+        failure.id = happened.id;
         failure.code = happened.code.map(|code| code_of(&code, &happened.with));
         failure
     }

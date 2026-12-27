@@ -317,7 +317,7 @@ extension Failure {
         let about: About? = status == 401 || status == 403 ? .denied : status == 429 ? .busy : nil
         self.init(
             isPassing ? .unavailable : .refused, reason, about: about, retryAfter: wait)
-        self = coded(told?.code)
+        self = coded(told?.code).named(told?.id)
     }
 
     /// An answer that names another place.

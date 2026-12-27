@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use tokio::task::spawn_blocking;
 
-use crate::{Call, Failure, Kind, Store, backoff, call::LONGEST_NAMED_WAIT, state::Stored};
+use crate::{Call, Failure, Kind, Store, backoff, call::LONGEST_NAMED_WAIT, log, state::Stored};
 
 const FIRST_WAIT: Duration = Duration::from_secs(1);
 const LONGEST_WAIT: Duration = Duration::from_secs(3600);
@@ -162,7 +162,9 @@ pub async fn deliver<T: Clone>(
         if tries > 0 && item.failure.is_none() && now >= end {
             let reason = "the program ended over it each time";
             item.give_up(Failure::broken(reason).by(peer, tries));
-            place.change(&item, tries).await?;
+            if place.change(&item, tries).await? {
+                record_lost(peer, &item);
+            }
             continue;
         }
         // Written down first, for the case that this program does not survive it.
@@ -192,11 +194,23 @@ pub async fn deliver<T: Clone>(
             _ => item.failure = Some(failure.stored()),
         }
         // When this took so long that another program has it now, its word counts.
-        place.change(&item, item.tries).await?;
+        if place.change(&item, item.tries).await? && item.is_lost {
+            record_lost(peer, &item);
+        }
     }
     let now = place.now();
     let next = place.next().await?;
     Ok(next.map(|at| Duration::from_millis(at.saturating_sub(now))))
+}
+
+fn record_lost<T>(peer: &str, item: &Item<T>) {
+    let record = log::error(peer, "it was never delivered").with("tries", item.tries);
+    match &item.failure {
+        Some(failure) => record.failure(failure),
+        None => record,
+    }
+    .private("item", item.id.as_str())
+    .write();
 }
 
 /// Items in a [`Store`], for one program. Its clones share it.

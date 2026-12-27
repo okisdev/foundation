@@ -17,6 +17,11 @@ let unsupported: [String: String] = [
     "service.signature": servesNobody,
     "service.once": servesNobody,
     "service.status": servesNobody,
+    "log.ends/ends-told-inside": servesNobody,
+    "log.ends/ends-told-peer": servesNobody,
+    "log.ends/ends-told-named": servesNobody,
+    "log.ends/ends-told-whole": servesNobody,
+    "log.ends/ends-told-cancelled": servesNobody,
     "work.worker/crash-restarted": "a trap ends the whole program, so nothing in it can notice",
     "work.worker/waiting-visible": "a trap ends the whole program, so nothing in it can notice",
     "work.worker/forced-to-stop": "Swift cannot end a task that ignores its cancellation",
@@ -102,7 +107,7 @@ struct ExpectedFailure: Checked {
 
 func expect(_ failure: Failure?, _ expected: ExpectedFailure?, at location: SourceLocation = #_sourceLocation) {
     #expect(failure?.kind == expected?.kind, "\(String(describing: failure))", sourceLocation: location)
-    if let reason = expected?.reason {
+    if let reason = expected?.reason, !reason.isEmpty {
         #expect(failure?.reason.contains(reason) == true, "\(String(describing: failure))", sourceLocation: location)
     }
     if let expected {

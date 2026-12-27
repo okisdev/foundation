@@ -1,6 +1,7 @@
 import { backoff } from "./backoff.ts";
 import { call, checkCount, checkTime } from "./call.ts";
 import { Failure, parseFailure } from "./failure.ts";
+import { log } from "./log.ts";
 import { isPlain } from "./plain.ts";
 import { type Format, openStore, type Slot, type Store } from "./state.ts";
 
@@ -102,7 +103,9 @@ export async function deliver<T>(
         peer,
         attempts: 1,
       });
-      await place.change(found.id, found.tries, { ...found, failure, lost: true });
+      if (await place.change(found.id, found.tries, { ...found, failure, lost: true })) {
+        recordLoss(peer, found.id, found.tries, failure);
+      }
       continue;
     }
     const tries = found.tries + 1;
@@ -126,9 +129,14 @@ export async function deliver<T>(
       },
     );
     // Nobody else has it, unless this took longer than it may.
-    await place.change(id, tries, next);
+    const isOurs = await place.change(id, tries, next);
+    if (isOurs && next?.lost && next.failure) recordLoss(peer, id, tries, next.failure);
   }
   return 0;
+}
+
+function recordLoss(peer: string, id: string, tries: number, failure: Failure): void {
+  log.error(peer, "it was never delivered", { with: { tries }, private: { item: id }, failure });
 }
 
 function pauseAfter(tries: number): number {

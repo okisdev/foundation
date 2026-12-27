@@ -275,7 +275,7 @@ class Page extends EventEmitter {
 
 describe("the page of a window", () => {
   const keep = (page: Page, load = page.load) =>
-    work({ quiet: 3000 }, pageOf(page as unknown as WebContents, { load, every: 1000 }));
+    work("test", { quiet: 3000 }, pageOf(page as unknown as WebContents, { load, every: 1000 }));
 
   test("is loaded once while it is well", async () => {
     const page = new Page();
@@ -318,7 +318,7 @@ describe("the page of a window", () => {
     };
     const power = new EventEmitter();
     const body = pageOf(page as unknown as WebContents, { load, every: 1000 });
-    const worker = work({ quiet: 3000, needs: [awake(power as PowerMonitor)] }, body);
+    const worker = work("test", { quiet: 3000, needs: [awake(power as PowerMonitor)] }, body);
     await vi.advanceTimersByTimeAsync(1500);
     expect(worker.status).toEqual({ state: "running", restarts: 1 });
     power.emit("suspend");
@@ -334,7 +334,7 @@ describe("the page of a window", () => {
     const power = new EventEmitter();
     const needs = [awake(power as PowerMonitor)];
     const body = pageOf(page as unknown as WebContents, { load: page.load, every: 1000 });
-    const worker = work({ quiet: 3000, needs }, body);
+    const worker = work("test", { quiet: 3000, needs }, body);
     await vi.advanceTimersByTimeAsync(500);
     page.navigates = true;
     await vi.advanceTimersByTimeAsync(1000);
@@ -454,10 +454,14 @@ describe("work of the app", () => {
   test("rests while the computer sleeps", async () => {
     const power = new EventEmitter();
     let runs = 0;
-    const worker = work({ quiet: 1000, needs: [awake(power as PowerMonitor)] }, async ({ signal, alive }) => {
-      runs++;
-      for (; !signal.aborted; alive()) await pause(100);
-    });
+    const worker = work(
+      "test",
+      { quiet: 1000, needs: [awake(power as PowerMonitor)] },
+      async ({ signal, alive }) => {
+        runs++;
+        for (; !signal.aborted; alive()) await pause(100);
+      },
+    );
     power.emit("suspend");
     await vi.advanceTimersByTimeAsync(500);
     expect(worker.status).toMatchObject({
@@ -474,7 +478,7 @@ describe("work of the app", () => {
     let online = true;
     const needs = [network({ isOnline: () => online } as unknown as Net)];
     let runs = 0;
-    const worker = work({ quiet: 1000, needs }, async ({ signal, alive }) => {
+    const worker = work("test", { quiet: 1000, needs }, async ({ signal, alive }) => {
       runs++;
       for (; !signal.aborted; alive()) await pause(100);
     });
