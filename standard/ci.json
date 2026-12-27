@@ -53,15 +53,16 @@
     { "id": "two-releases-at-once", "rule": "ci.10", "says": "two releases become the default one after the other, and none is dropped", "of": "promote", "first": { "ref": "refs/tags/v1.1.0" }, "second": { "ref": "refs/tags/v1.2.0" }, "expect": { "ends": false, "waits": true } }
   ],
   "result": [
-    { "id": "result-all-passed", "rule": "ci.5", "says": "every part passed", "first": "success", "left": "success", "then": "success", "wanted": [{ "run": "make mac" }], "expect": { "passes": true } },
-    { "id": "result-only-first", "rule": "ci.5", "says": "a check without later parts passes with the first ones", "first": "success", "expect": { "passes": true } },
-    { "id": "result-rest-proven", "rule": "ci.5", "says": "later parts that are all proven do not have to run", "first": "success", "left": "success", "wanted": [{ "run": "make mac" }], "expect": { "passes": true } },
-    { "id": "result-first-failed", "rule": "ci.5", "says": "a failed first part fails the check, although the later ones were only skipped", "first": "failure", "left": "success", "then": "skipped", "wanted": [{ "run": "make mac" }], "expect": { "passes": false } },
-    { "id": "result-first-failed-rest-proven", "rule": "ci.5", "says": "and also when the later ones are proven", "first": "failure", "left": "success", "wanted": [{ "run": "make mac" }], "expect": { "passes": false } },
-    { "id": "result-then-failed", "rule": "ci.5", "says": "a failed later part fails the check", "first": "success", "left": "success", "then": "failure", "wanted": [{ "run": "make mac" }], "expect": { "passes": false } },
-    { "id": "result-then-skipped", "rule": "ci.5", "says": "a later part that should have run and was skipped fails the check", "first": "success", "left": "success", "then": "skipped", "wanted": [{ "run": "make mac" }], "expect": { "passes": false } },
-    { "id": "result-too-late", "rule": "ci.2", "says": "a part that was ended at its time limit fails the check", "first": "cancelled", "expect": { "passes": false } },
-    { "id": "result-unknown-rest", "rule": "ci.5", "says": "when nobody found out what is left, the check fails", "first": "success", "left": "failure", "wanted": [{ "run": "make mac" }], "expect": { "passes": false } }
+    { "id": "result-all-passed", "rule": "ci.5", "says": "every part passed", "first": "success", "left": "success", "then": "success", "wanted": [{ "run": "make mac" }], "expect": { "runs": false, "passes": true } },
+    { "id": "result-only-first", "rule": "ci.5", "says": "a check without later parts passes with the first ones", "first": "success", "expect": { "runs": false, "passes": true } },
+    { "id": "result-rest-proven", "rule": "ci.5", "says": "later parts that are all proven do not have to run", "first": "success", "left": "success", "wanted": [{ "run": "make mac" }], "expect": { "runs": false, "passes": true } },
+    { "id": "result-first-failed", "rule": "ci.5", "says": "a failed first part fails the check, although the later ones were only skipped", "first": "failure", "left": "success", "then": "skipped", "wanted": [{ "run": "make mac" }], "expect": { "runs": true, "passes": false } },
+    { "id": "result-first-failed-rest-proven", "rule": "ci.5", "says": "and also when the later ones are proven", "first": "failure", "left": "success", "wanted": [{ "run": "make mac" }], "expect": { "runs": true, "passes": false } },
+    { "id": "result-then-failed", "rule": "ci.5", "says": "a failed later part fails the check", "first": "success", "left": "success", "then": "failure", "wanted": [{ "run": "make mac" }], "expect": { "runs": true, "passes": false } },
+    { "id": "result-then-skipped", "rule": "ci.5", "says": "a later part that should have run and was skipped fails the check", "first": "success", "left": "success", "then": "skipped", "wanted": [{ "run": "make mac" }], "expect": { "runs": true, "passes": false } },
+    { "id": "result-too-late", "rule": "ci.2", "says": "a part that was ended at its time limit fails the check", "first": "cancelled", "expect": { "runs": true, "passes": false } },
+    { "id": "result-unknown-rest", "rule": "ci.5", "says": "when nobody found out what is left, the check fails", "first": "success", "left": "failure", "wanted": [{ "run": "make mac" }], "expect": { "runs": true, "passes": false } },
+    { "id": "result-everything-asked", "rule": "ci.2", "says": "a run of everything takes a machine for its table, although every part passed", "first": "success", "fresh": true, "expect": { "runs": true, "passes": true } }
   ],
   "times": [
     {

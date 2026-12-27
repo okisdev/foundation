@@ -188,7 +188,8 @@ const runners = {
     return { ends: same && cancel, waits: same && !cancel && queue === "max" };
   },
 
-  async result({ first, left, then, wanted = [] }) {
+  /** A result that takes no machine counts as passed, so the condition of the job is a part of the judgement. */
+  async result({ first, left, then, wanted = [], fresh = false }) {
     const needs = {
       first: { result: first, outputs: {} },
       left: {
@@ -197,11 +198,14 @@ const runners = {
       },
       then: { result: then ?? "skipped", outputs: {} },
     };
+    const inputs = { then: JSON.stringify(wanted), fresh };
+    const runs = new Function("needs", "inputs", "always", `return ${check.jobs.result.if}`)(needs, inputs, () => true);
+    if (!runs) return { runs, passes: true };
     const { passes } = await place({}).run(step(check, "result", "verdict"), {
       NEEDS: JSON.stringify(needs),
-      THEN: JSON.stringify(wanted),
+      THEN: inputs.then,
     });
-    return { passes };
+    return { runs, passes };
   },
 
   async times({ jobs }) {

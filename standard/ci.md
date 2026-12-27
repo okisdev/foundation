@@ -10,7 +10,7 @@ A workflow says on which machine, in which order, and for how long. What is chec
 
 ### ci.2 Every part has a time limit, and the longest part is what everyone waits for
 
-A check consists of parts that run side by side. The owner states the longest that one part may take, and a part that takes longer fails. Ten minutes is a good limit to begin with. After each run a table shows every part, the slowest first, with the time of its command and its wait for a machine, because only what is measured gets shorter.
+A check consists of parts that run side by side. The owner states the longest that one part may take, and a part that takes longer fails. Ten minutes is a good limit to begin with. A run of everything, and one where a part did not pass, ends with a table of every part, the slowest first, with the time of its command and its wait for a machine, because only what is measured gets shorter.
 
 ### ci.3 What is proven is not proven again
 
@@ -24,7 +24,7 @@ A part on a machine that is expensive or hard to get starts when everything else
 
 ### ci.5 What did not run did not pass
 
-A merge requires one result. It is there on every path, and it is good only when every part passed or was proven. A part that was skipped, cancelled, or never got a machine makes it bad, although most services count a skipped part as passed.
+A merge requires one result. It is there on every path, and it is good only when every part passed or was proven. A part that was skipped, cancelled, or never got a machine makes it bad, although most services count a skipped part as passed. The result itself takes a machine only when there is something bad to say, because then everyone waits for one machine less.
 
 ### ci.6 A check holds nothing worth stealing
 
@@ -57,7 +57,7 @@ It is published under a name that nobody installs by default. An empty machine f
 
 ## Making it faster
 
-Start with the table of a real run. Go down this list and stop when the longest part is short enough.
+Start with the table of a run of everything. Go down this list and stop when the longest part is short enough.
 
 1. **Do not run it.** Name the files a part depends on. Inside a command, let the build tool pick what changed since `HEAD^`.
 2. **Make the longest command shorter.** When nearly all of a part is its command, neither a cache nor a bigger machine helps much. Find the slowest tests. They usually sleep, start the same thing again for each test, or wait for each other.
@@ -79,7 +79,7 @@ They run against the scripts inside the shared workflows, with a GitHub and an n
 | `tools` | Prepares a `machine` that comes `with mise` or `without`. | What the machine `brings`, and what the command then sees |
 | `part` | Decides whether `part` runs for `files`. `proven` says that it passed before, by a `stranger` or too long ago when it says so. Then `changes` are made to the files and `changedPart` to the part. `on` is `main` or a pull request, `cached` says that the main branch has the cache, `fresh` asks for everything, `silent` means that GitHub does not answer, and `windows` that the tools end their lines as they do there. `list` is given instead of a list with the part, and `machines` are the labels behind the names. | Whether it `runs` and `prepares` its machine, or why it `stops` |
 | `runs` | Starts a `first` and a `second` run, `of` the check or of the step that promotes a release. | Whether the second `ends` the first, or `waits` for it |
-| `result` | Judges the results of the `first` parts, of finding out what is `left`, and of the parts that come `then`, of which `wanted` were asked for. | `passes` |
+| `result` | Judges the results of the `first` parts, of finding out what is `left`, and of the parts that come `then`, of which `wanted` were asked for. `fresh` asks for everything. | Whether it `runs` on a machine, and whether it `passes` |
 | `times` | Reads the `jobs` of a run. | The `rows` of the table |
 | `workflow` | Lints a workflow of an app. | The `problem` |
 | `release` | Releases `tag`, which stands to the main branch as `standing` says. Each of the `parts` built the files it lists. `npm`, `assets`, and `latest` are what is published already, where `same` stands for the bytes that were built. `lost` means that npm takes a package and the answer gets lost, `unreachable` that it does not answer, `slow` how often a new version is not there yet, and `corrupt` where people get other bytes. `away` means that GitHub does not answer, from the beginning or only `at the end`, `moved` that the tag moves meanwhile, and `draft` that the release was never published. `minutes` is the limit, `verify` the command that uses the release, `verifyParts` what the app gives as its list, `machines` the labels behind the names, and `changelog` can be missing. | Where it `stops` and what it `says`, the `tags` on npm, the `latest` release, its `notes`, and the `writes` in their order |
