@@ -50,11 +50,10 @@ swift:
 	xcodebuild -quiet -scheme Boundary -destination generic/platform=iOS build
 	xcodebuild -quiet -scheme Boundary -destination generic/platform=watchOS build
 
-# The same cases on an iOS simulator, the one that runs already or the first iPhone there is. It is not quiet, because that hides why a test failed.
+ON_PHONE := python3 -I scripts/simulator.py 900
+
 swift-phone:
-	id=$$(xcrun simctl list devices available | grep -E 'iPhone.*\(' | sort -t '(' -k 3,3 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' | head -1) && \
-		xcrun simctl bootstatus "$$id" -b && \
-		xcodebuild -scheme foundation-Package -destination "id=$$id" test
+	$(ON_PHONE) sh -c 'exec xcodebuild -scheme foundation-Package -destination "id=$$PHONE" -parallel-testing-enabled NO test'
 
 # A new app can use what is shipped, and its lint finds a way around a boundary.
 adoption: adoption-rust adoption-typescript
@@ -64,7 +63,7 @@ adoption-rust adoption-typescript adoption-swift: adoption-%:
 
 # The phone example in Expo Go on an iOS simulator. It needs Xcode, so it runs before a release and after a change in what a phone uses.
 phone: typescript-build
-	cd typescript && pnpm test-phone
+	$(ON_PHONE) node typescript/test/phone/run.ts
 
 # The files of a release, for the version in VERSION.
 dist:

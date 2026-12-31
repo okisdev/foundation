@@ -23,8 +23,8 @@ jobs:
           { "run": "make check", "runner": "linux", "cache": "rust/target ~/.cargo/registry", "lock": "rust/Cargo.lock" },
           { "run": "make check", "runner": "macos", "cache": "rust/target ~/.cargo/registry", "lock": "rust/Cargo.lock" },
           { "run": "cd rust && cargo test --locked --all-features --lib --test standard", "runner": "windows", "paths": "rust standard" },
-          { "run": "make swift-phone", "runner": "macos", "paths": "swift standard Package.swift Makefile" },
-          { "run": "make phone", "runner": "macos", "paths": "typescript/src typescript/examples/phone typescript/test/phone typescript/*.json typescript/pnpm-lock.yaml Makefile" }
+          { "run": "make swift-phone", "runner": "macos", "paths": "swift standard Package.swift Makefile scripts/simulator.py" },
+          { "run": "make phone", "runner": "macos", "paths": "typescript/src typescript/examples/phone typescript/test/phone typescript/*.json typescript/pnpm-lock.yaml Makefile scripts/simulator.py" }
         ]
 
   release:

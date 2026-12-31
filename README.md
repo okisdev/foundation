@@ -231,7 +231,25 @@ scripts/       Checks that belong to no language, and the cases of the workflows
 
 ## Development
 
-[mise](https://mise.jdx.dev) installs the tools. `make check` runs everything, the Electron example in real windows included, and it is what CI runs. The Swift package takes part on a Mac with Xcode, and `make swift-phone` runs its cases on an iOS simulator. `make phone` runs the phone example on an iOS simulator, and CI runs that as well. [AGENTS.md](AGENTS.md) has the rules for a change, and [CHANGELOG.md](CHANGELOG.md) what each version brought.
+[mise](https://mise.jdx.dev) installs the tools. `make check` runs the checks for the host, including the Electron example in real windows. On a Mac with Xcode it also checks Swift. CI runs the simulator checks separately. [AGENTS.md](AGENTS.md) has the rules for a change, and [CHANGELOG.md](CHANGELOG.md) what each version brought.
+
+### Running checks on an iOS simulator
+
+`make swift-phone` runs the Swift cases. `make phone` runs the Expo example against the packed library.
+
+Use [the simulator command](scripts/simulator.py) with Python 3.9 or later and Xcode. Give it the time limit in seconds and the command to run. The limit covers waiting for another check, starting the device and running the command. The command gets the device identifier in `PHONE`.
+
+```sh
+make swift-phone
+make phone
+python3 -I scripts/simulator.py 900 sh -c 'exec xcodebuild -scheme foundation-Package -destination "id=$PHONE" -parallel-testing-enabled NO test'
+```
+
+By default the checks prefer an available iPhone that is already running and has its original name. Set `PHONE` to an exact name or a UDID to use a particular device. Use a UDID when names repeat. Keep a device that needs separate state under its own name.
+
+Commands using the same device under the same account take turns, including across checkouts. The device stays up after the command exits. Commands outside this tool do not take the lock. CI runs the two checks on separate disposable machines.
+
+Each run reports whether it requested a start, the time to get the device, the time until it was ready, and the time the command took. `child_cpu` counts CPU seconds in the command and helper processes. It excludes the system services that run the simulator.
 
 ## License
 

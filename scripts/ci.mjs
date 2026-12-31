@@ -1,5 +1,5 @@
-// Runs the cases of standard/ci.json against the scripts inside the shared workflows, with a GitHub and an npm that exist only here.
-import { execFile, execFileSync } from "node:child_process";
+// Runs standard/ci.json against the commands and workflows with local substitutes for services and devices.
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
@@ -27,7 +27,7 @@ if (!example || !lint) throw new Error("README.md shows the workflow of an app, 
 const jq = execFileSync("which", ["jq"], { encoding: "utf8" }).trim();
 const temporary = mkdtempSync(join(tmpdir(), "foundation-ci-"));
 let folders = 0;
-/** An empty place with its own `gh`, `npm`, `mise`, and `sleep`, which answer from `world` and change it. */
+/** An empty place whose tools answer from `world` and change it. */
 function place(world) {
   const home = join(temporary, String(folders++));
   const bin = join(home, "bin");
@@ -37,12 +37,19 @@ function place(world) {
     writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`);
     chmodSync(join(bin, name), 0o755);
   };
-  for (const name of ["gh", "npm", "sleep", ...(world.mise ? ["mise"] : [])])
+  const tools = world.devices ? ["xcrun"] : ["gh", "npm", "sleep", ...(world.mise ? ["mise"] : [])];
+  for (const name of tools)
     install(name, `exec "${process.execPath}" "${join(root, "scripts/ci-world.mjs")}" ${name} "$@"`);
   const path = join(home, "world.json");
   const save = () => writeFileSync(path, JSON.stringify(world));
   save();
+  const environment = {
+    HOME: home,
+    PATH: [bin, world.mise === false ? "/usr/bin:/bin" : process.env.PATH].join(delimiter),
+    WORLD: path,
+  };
   return {
+    environment,
     work,
     install,
     world: () => JSON.parse(readFileSync(path, "utf8")),
@@ -57,10 +64,8 @@ function place(world) {
         const options = {
           cwd: folder,
           env: {
-            HOME: home,
-            PATH: [bin, world.mise === false ? "/usr/bin:/bin" : process.env.PATH].join(delimiter),
+            ...environment,
             JQ: jq,
-            WORLD: path,
             RUNNER_TEMP: join(home, "temp"),
             GITHUB_OUTPUT: output,
             GITHUB_PATH: join(home, "path"),
@@ -108,6 +113,91 @@ function put(folder, files) {
 }
 
 const runners = {
+  async environment({ pool, target, repeat = 1, fault, contender }) {
+    const id = (number) => `00000000-0000-0000-0000-${String(number).padStart(12, "0")}`;
+    const devices = pool.map((state, index) => ({
+      udid: id(index + 1),
+      name: state === "reserved" ? "reserved" : state === "other" ? "iPad" : "iPhone",
+      deviceTypeIdentifier: state === "other" ? "tablet" : "phone",
+      state: { off: "Shutdown", starting: "Booting" }[state] ?? "Booted",
+      isAvailable: state !== "unavailable",
+    }));
+    const here = place({ devices, starts: 0, fault });
+    const codes = [];
+    const used = [];
+    let waited = false;
+    let measured = 0;
+    const run = (wanted, hold, seconds, release) => {
+      const action = hold ? "read -r done" : fault === "command" && !codes.length ? "exit 7" : "true";
+      const command = `echo "using $PHONE"; ${action}`;
+      const child = spawn("python3", ["-I", join(root, "scripts/simulator.py"), seconds, "sh", "-c", command], {
+        cwd: release ? dirname(here.work) : here.work,
+        env: {
+          ...here.environment,
+          PHONE: typeof wanted === "number" ? id(wanted) : (wanted ?? ""),
+        },
+        timeout: 20000,
+      });
+      let output = "";
+      const { promise: ready, resolve: entered } = Promise.withResolvers();
+      child.stdout.on("data", (chunk) => {
+        output += chunk;
+        if (output.includes("\n")) entered();
+      });
+      let log = "";
+      child.stderr.on("data", (chunk) => {
+        log += chunk;
+        if (!waited && log.includes("Waiting for")) {
+          waited = true;
+          if (fault !== "wait") release?.();
+        }
+      });
+      const result = new Promise((resolve, reject) => {
+        child.on("error", reject);
+        child.on("close", (code) => {
+          entered();
+          const device = devices.findIndex(({ udid }) => output.includes(`using ${udid}`));
+          if (device !== -1) used.push(device + 1);
+          if (/starts=\d+ wait=\S+ ready=\S+ run=\S+ child_cpu=\S+/.test(log)) measured++;
+          if (code && !fault && !log.includes("No matching") && !log.includes("Ambiguous")) {
+            reject(new Error(log));
+          } else resolve(code);
+        });
+      });
+      return { child, ready, result };
+    };
+    if (contender) {
+      const first = run(1, true, 12);
+      await first.ready;
+      const release = () => {
+        if (!first.child.stdin.writableEnded) first.child.stdin.end("done\n");
+      };
+      const second = run(contender, false, fault === "wait" ? 2 : 10, release);
+      const status = await second.result;
+      release();
+      codes.push(await first.result, status);
+    } else {
+      for (let n = 0; n < repeat; n++) {
+        const cancel = n === 0 && fault === "cancel";
+        const hang = n === 0 && fault === "hang";
+        const attempt = run(target, cancel || hang, hang || (n === 0 && fault === "stall") ? 2 : 10);
+        if (cancel) {
+          await attempt.ready;
+          attempt.child.kill("SIGINT");
+        }
+        codes.push(await attempt.result);
+      }
+    }
+    return {
+      codes,
+      passed: codes.every((code) => code === 0),
+      used: used.sort((a, b) => a - b),
+      waited,
+      starts: here.world().starts,
+      measured: measured === codes.length,
+    };
+  },
+
   async part({
     part,
     files,

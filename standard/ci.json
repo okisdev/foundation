@@ -1,4 +1,23 @@
 {
+  "environment": [
+    { "id": "reuse", "rule": "ci.11", "says": "ten commands share one start", "pool": ["off"], "repeat": 10, "expect": { "starts": 1, "used": [1,1,1,1,1,1,1,1,1,1], "measured": true, "passed": true } },
+    { "id": "compatible", "rule": "ci.11", "says": "prefer a running compatible device and leave dedicated devices alone", "pool": ["reserved", "other", "off", "ready"], "expect": { "used": [4], "starts": 0, "passed": true } },
+    { "id": "starting", "rule": "ci.11", "says": "wait for a device that is starting", "pool": ["off", "starting"], "expect": { "used": [2], "starts": 0, "passed": true } },
+    { "id": "dedicated", "rule": "ci.11", "says": "a check may ask for a dedicated device by name", "pool": ["ready", "reserved"], "target": "reserved", "expect": { "used": [2], "starts": 0, "passed": true } },
+    { "id": "explicit", "rule": "ci.11", "says": "an identifier takes precedence over the default", "pool": ["ready", "off"], "target": 2, "expect": { "used": [2], "starts": 1, "passed": true } },
+    { "id": "missing", "rule": "ci.11", "says": "a missing target cannot fall back to someone else's device", "pool": ["ready"], "target": 2, "expect": { "used": [], "starts": 0, "passed": false } },
+    { "id": "ambiguous", "rule": "ci.11", "says": "two devices with the requested name need an identifier", "pool": ["reserved", "reserved"], "target": "reserved", "expect": { "used": [], "starts": 0, "passed": false } },
+    { "id": "unsuitable", "rule": "ci.11", "says": "do not borrow an incompatible or unavailable device", "pool": ["other", "unavailable", "reserved"], "expect": { "used": [], "starts": 0, "passed": false } },
+    { "id": "failed-start", "rule": "ci.11", "says": "a new caller can recover after a failed start", "pool": ["off"], "fault": "start", "repeat": 2, "expect": { "codes": [1,0], "used": [1], "starts": 2 } },
+    { "id": "stuck-start", "rule": "ci.11", "says": "a start that never finishes cannot hold the device forever", "pool": ["off"], "fault": "stall", "repeat": 2, "expect": { "codes": [124,0], "used": [1], "starts": 1 } },
+    { "id": "lost-device", "rule": "ci.11", "says": "a device that stops during preparation cannot run a check", "pool": ["ready", "off"], "fault": "restart", "repeat": 2, "expect": { "codes": [1,0], "used": [1], "starts": 1 } },
+    { "id": "stuck-command", "rule": "ci.11", "says": "a hung command is stopped before the next command runs", "pool": ["ready"], "fault": "hang", "repeat": 2, "expect": { "codes": [124,0], "used": [1,1] } },
+    { "id": "failed-command", "rule": "ci.11", "says": "a command failure is preserved and releases the device", "pool": ["off"], "fault": "command", "repeat": 2, "expect": { "codes": [7,0], "used": [1,1], "starts": 1 } },
+    { "id": "exclusive", "rule": "ci.11", "says": "two callers take turns on the same device", "pool": ["off"], "contender": 1, "expect": { "waited": true, "starts": 1, "used": [1,1], "passed": true } },
+    { "id": "independent", "rule": "ci.11", "says": "another device can run while the first is busy", "pool": ["ready", "ready"], "contender": 2, "expect": { "waited": false, "used": [1,2], "passed": true } },
+    { "id": "busy", "rule": "ci.11", "says": "a waiter that times out does not disturb the owner", "pool": ["ready"], "contender": 1, "fault": "wait", "expect": { "codes": [0,124], "used": [1], "waited": true } },
+    { "id": "interrupt", "rule": "ci.11", "says": "cancellation releases the device for the next caller", "pool": ["ready"], "fault": "cancel", "repeat": 2, "expect": { "codes": [130,0], "used": [1,1], "starts": 0 } }
+  ],
   "command": [
     { "id": "command-passes", "rule": "ci.1", "says": "a command that ends well passes", "run": "true && true", "expect": { "passes": true } },
     { "id": "command-breaks-early", "rule": "ci.1", "says": "a command whose first line fails fails, whatever comes after", "run": "false\ntrue", "expect": { "passes": false } },

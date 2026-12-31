@@ -1,7 +1,5 @@
 /**
  * Runs the phone example in Expo Go on an iOS simulator, with the package as it ships, against a service that misbehaves on request.
- *
- * It uses the simulator that is running, or the one that `PHONE` names, and leaves it as it was.
  */
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server, type ServerResponse } from "node:http";
@@ -14,7 +12,12 @@ import { call, Failure, Latest, request, type Status, type View } from "@okisdev
 import { program } from "@okisdev/foundation/node";
 
 const root = join(import.meta.dirname, "../..");
-const home = join(root, "build/phone");
+const udid = process.env["PHONE"] ?? "";
+if (!/^[A-F0-9]{8}(-[A-F0-9]{4}){3}-[A-F0-9]{12}$/i.test(udid)) throw new Error("Run pnpm test-phone");
+const home = join(root, "build", `phone-${udid}`);
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+  process.once(signal, () => process.exit(1));
+}
 const EXPO_GO = "host.exp.Exponent";
 const minutes = (count: number) => count * 60_000;
 /** Ends a step that hangs. A step that is only slow, on a machine that has just started, is not cut off. */
@@ -30,14 +33,15 @@ const run = async (command: string, args: string[], within: number, directory = 
   });
   return output.text();
 };
-const simctl = (...args: string[]) => run("xcrun", ["simctl", ...args], patience);
+const simctl = (action: string, ...args: string[]) =>
+  run("xcrun", ["simctl", action, udid, ...args], patience);
 
 const expo = () => manifest.dependencies.expo.match(/\d+/)[0] as string;
 
 /** Each version of Expo has its own. */
-async function hasExpoGo(udid: string): Promise<boolean> {
+async function hasExpoGo(): Promise<boolean> {
   try {
-    const app = (await simctl("get_app_container", udid, EXPO_GO)).trim();
+    const app = (await simctl("get_app_container", EXPO_GO)).trim();
     const plist = join(app, "Info.plist");
     const version = await run("plutil", ["-extract", "CFBundleShortVersionString", "raw", plist], patience);
     return version.startsWith(`${expo()}.`);
@@ -47,7 +51,7 @@ async function hasExpoGo(udid: string): Promise<boolean> {
 }
 
 /** A simulator that nobody used yet comes without it. */
-async function installExpoGo(udid: string): Promise<void> {
+async function installExpoGo(): Promise<void> {
   const asked = { within: patience, limit: 1024 * 1024, attempts: 3 };
   const versions = (await request("https://api.expo.dev/v2/versions/latest", asked)).json() as {
     data: { sdkVersions: Record<string, { iosClientUrl: string }> };
@@ -58,7 +62,7 @@ async function installExpoGo(udid: string): Promise<void> {
   await mkdir(app);
   await writeFile(join(home, "ExpoGo.tar.gz"), archive.body);
   await run("tar", ["-xzf", "../ExpoGo.tar.gz"], patience, app);
-  await simctl("install", udid, app);
+  await simctl("install", app);
 }
 
 async function until(what: string, within: number, holds: () => boolean): Promise<void> {
@@ -167,7 +171,9 @@ await cp(join(root, "examples/phone"), home, { recursive: true });
 await cp(join(import.meta.dirname, "Drive.tsx"), join(home, "Drive.tsx"));
 const index = await readFile(join(home, "index.ts"), "utf8");
 await writeFile(join(home, "index.ts"), index.replaceAll("App", "Drive"));
-const tarball = (await run("pnpm", ["pack", "--pack-destination", home], patience))
+const tarball = (
+  await run("pnpm", ["pack", "--config.ignore-scripts=true", "--pack-destination", home], patience)
+)
   .trim()
   .split("\n")
   .at(-1)!;
@@ -184,18 +190,6 @@ await Promise.all([
 ]);
 console.log("the example compiles and passes its lint with the package as it ships");
 
-const { devices } = JSON.parse(await simctl("list", "devices", "available", "--json")) as {
-  devices: Record<string, { udid: string; name: string; state: string }[]>;
-};
-const phones = Object.entries(devices).flatMap(([system, list]) => (system.includes("iOS") ? list : []));
-const wanted = process.env["PHONE"];
-const phone = wanted
-  ? phones.find(({ name, udid }) => name === wanted || udid === wanted)
-  : (phones.find(({ state }) => state === "Booted") ?? phones.find(({ name }) => name.startsWith("iPhone")));
-if (!phone) throw new Error("there is no iOS simulator");
-const wasOff = phone.state !== "Booted";
-if (wasOff) await simctl("bootstatus", phone.udid, "-b");
-const { udid } = phone;
 const free = createServer();
 const port = await listen(free);
 await new Promise((resolve) => free.close(resolve));
@@ -213,22 +207,21 @@ const bundler = program("pnpm", ["exec", "expo", "start", "--go", "--localhost",
 });
 
 try {
-  if (!(await hasExpoGo(udid))) await installExpoGo(udid);
+  if (!(await hasExpoGo())) await installExpoGo();
   // Otherwise the system asks a person whether the link may open the app, and nobody is there.
   const approval = "com.apple.launchservices.schemeapproval";
   const link = "com.apple.CoreSimulator.CoreSimulatorBridge-->exp";
-  await simctl("spawn", udid, "defaults", "write", approval, link, EXPO_GO);
-  console.log(`${phone.name} is ready`);
+  await simctl("spawn", "defaults", "write", approval, link, EXPO_GO);
   await request(`http://127.0.0.1:${port}/status`, { within: patience, limit: 1000, attempts: 1000 });
   // An app that is still open from before would go on with the service it knows.
-  await simctl("terminate", udid, EXPO_GO).catch(() => {});
-  await simctl("openurl", udid, `exp://127.0.0.1:${port}`);
+  await simctl("terminate", EXPO_GO).catch(() => {});
+  await simctl("openurl", `exp://127.0.0.1:${port}`);
   await until("the app asks for the folders", patience, () => seen.length > 0);
   await until("the phone has tried everything", patience, () => report !== undefined);
   checkReport(report!);
 
   await until("it follows the folders", patience, () => waiting.size === 1);
-  await simctl("launch", udid, "com.apple.Preferences");
+  await simctl("launch", "com.apple.Preferences");
   // Between two questions nobody waits either, but only for a moment.
   const hasHungUp = () => waiting.size === 0 && performance.now() - lastWaited > 5000;
   await until("in the background it hangs up", patience, hasHungUp);
@@ -236,15 +229,14 @@ try {
   folders.set({ state: "ready", value: ["music", "photos"] });
   await delay(3000);
   expect("and does not ask again", seen.length, asked);
-  await simctl("launch", udid, EXPO_GO);
+  await simctl("launch", EXPO_GO);
   const { number } = await folders.after(undefined, { within: 0 });
   await until("in front of a person it shows what is new", patience, () => seen.at(-1) === String(number));
   console.log("phone: ok");
 } finally {
   over.abort();
   await bundler;
-  await simctl("terminate", udid, EXPO_GO).catch(() => {});
+  await simctl("terminate", EXPO_GO).catch(() => {});
   server.closeAllConnections();
   server.close();
-  if (wasOff) await simctl("shutdown", udid);
 }
