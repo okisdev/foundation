@@ -35,7 +35,7 @@ A template is copied once. From then on every copy has its own mistakes, and a f
 
 ```toml
 [dependencies]
-foundation = { git = "https://github.com/okisdev/foundation", tag = "v0.0.4" }
+foundation = { git = "https://github.com/okisdev/foundation", tag = "v0.0.5" }
 ```
 
 Copy [rust/clippy.toml](rust/clippy.toml) into the workspace and run Clippy with `-D warnings`. A raw connection, process, or file write then fails the build and names the type to use. Without an async runtime, add `default-features = false`, which leaves state, identity, and views. A `Login` needs two things from the app: how to talk to the provider, and the place that keeps the login, which can be a `Store`. Call its `close` before the program ends. The feature `download` adds loading a file with its digest. macOS and Linux are supported, and Windows without `Program`, Unix sockets, and the callers behind them.
@@ -43,7 +43,7 @@ Copy [rust/clippy.toml](rust/clippy.toml) into the workspace and run Clippy with
 ### TypeScript
 
 ```sh
-pnpm add https://github.com/okisdev/foundation/releases/download/v0.0.4/okisdev-foundation-0.0.4.tgz
+pnpm add https://github.com/okisdev/foundation/releases/download/v0.0.5/okisdev-foundation-0.0.5.tgz
 pnpm add -D oxlint oxlint-tsgolint
 ```
 
@@ -72,7 +72,7 @@ A service that receives a token checks it with `accept` and a verifier, such as 
 ### Swift
 
 ```swift
-.package(url: "https://github.com/okisdev/foundation", exact: "0.0.4")
+.package(url: "https://github.com/okisdev/foundation", exact: "0.0.5")
 ```
 
 The product and the module are called `Boundary`, because `Foundation` belongs to Apple. It supports macOS 15, iOS 18, and watchOS 11, and needs Swift 6.3. For the same reason a view is called `Shown`: SwiftUI has a `View`.
@@ -91,7 +91,7 @@ parent_config: .build/checkouts/foundation/swift/swiftlint.yml
 That is the copy that comes with the package, so it always has the version of the package and needs no network. Run `swift package resolve` before the check. A project of Xcode keeps its packages elsewhere and names the address instead. SwiftLint then adds the folder of its cache to `.gitignore`.
 
 ```yml
-parent_config: https://raw.githubusercontent.com/okisdev/foundation/v0.0.4/swift/swiftlint.yml
+parent_config: https://raw.githubusercontent.com/okisdev/foundation/v0.0.5/swift/swiftlint.yml
 ```
 
 ### What a person reads
@@ -158,7 +158,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: okisdev/foundation/.github/workflows/check.yml@<commit> # v0.0.4
+    uses: okisdev/foundation/.github/workflows/check.yml@<commit> # v0.0.5
     with:
       minutes: 10
       first: |
@@ -175,7 +175,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    uses: okisdev/foundation/.github/workflows/release.yml@<commit> # v0.0.4
+    uses: okisdev/foundation/.github/workflows/release.yml@<commit> # v0.0.5
     with:
       minutes: 10
       npm: true

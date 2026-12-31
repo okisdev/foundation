@@ -1,6 +1,6 @@
 {
   "name": "@okisdev/foundation",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "description": "Calls, work, state, identity, logins, links, deliveries, services, and views that cannot be used without deciding how they fail.",
   "license": "MIT",
   "repository": {

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.0.5
 
 - the Swift and Expo checks take turns on the same iOS simulator and leave it ready for the next run. both accept a device name or UDID in `PHONE`
 - an eleventh boundary, log: a failure is recorded once and by itself, where nobody gets the whole of it any more: work that starts again or is given up, a delivery that never arrives, a stored value that is set aside, and what a service keeps from the one who asked. recording never waits and never fails the program, a file stays within its size, and a report for others holds nothing that can name a person
