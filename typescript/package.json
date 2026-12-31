@@ -1,6 +1,6 @@
 {
   "name": "@okisdev/foundation",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "description": "Calls, work, state, identity, logins, links, deliveries, services, and views that cannot be used without deciding how they fail.",
   "license": "MIT",
   "repository": {
@@ -62,7 +62,7 @@
     "example-service": "node examples/service.ts",
     "example-window": "rolldown -c && electron build/window/main.mjs",
     "test-window": "rolldown -c && node test/window/run.ts",
-    "test-phone": "node test/phone/run.ts",
+    "test-phone": "make -C .. phone",
     "prepack": "pnpm build"
   },
   "devDependencies": {

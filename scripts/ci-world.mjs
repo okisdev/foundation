@@ -1,4 +1,4 @@
-// The `gh`, `npm`, `mise`, and `sleep` of scripts/ci.mjs. They answer from the file WORLD and write down what changed.
+// The tools of scripts/ci.mjs answer from the file WORLD and write down what changed.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, writeSync } from "node:fs";
@@ -179,8 +179,41 @@ const mise = {
   },
 };
 
+const xcrun = {
+  simctl() {
+    const [, action, target, flag] = args;
+    if (action === "list") {
+      const identifier = "runtime";
+      leave(0, JSON.stringify({
+        devicetypes: [{ identifier: "phone", name: "iPhone", productFamily: "iPhone" }],
+        runtimes: [{ identifier, platform: "iOS", isAvailable: true }],
+        devices: { [identifier]: world.devices },
+      }));
+    }
+    const device = world.devices.find(({ udid }) => udid === target);
+    if (action !== "bootstatus" || !device || flag !== "-b") throw new Error("Unexpected device operation");
+    if (device.state === "Shutdown") {
+      world.starts++;
+      if (world.fault === "start") {
+        world.fault = null;
+        save();
+        leave(1, "", "Start failed");
+      }
+      if (world.fault === "stall") {
+        world.fault = null;
+        device.state = "Booting";
+        save();
+        return process.stdin.resume();
+      }
+    }
+    device.state = world.fault === "restart" ? "Shutdown" : "Booted";
+    world.fault = null;
+    save();
+  },
+};
+
 if (program !== "sleep") {
-  const command = { gh, npm, mise }[program][args[0]];
+  const command = { gh, npm, mise, xcrun }[program][args[0]];
   if (!command) throw new Error(`no such command: ${program} ${args.join(" ")}`);
   command();
 }

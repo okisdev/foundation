@@ -46,6 +46,12 @@ Sooner or later it breaks halfway. The next try publishes what is missing and le
 
 It is published under a name that nobody installs by default. An empty machine fetches it like everyone else, compares it with what was built, and uses it. Only then it becomes the default, unless a newer one already is. If it turns out bad later, the default goes back to the version before, which is still there. Nothing has to be built for that.
 
+### ci.11 A check borrows an environment for as long as it needs it
+
+Starting an environment for every command can cost more than the checks themselves. Reuse a compatible one on the same machine within the same trust boundary. Respect an explicit choice, including a separate environment for a check that needs isolation. Fail if that choice is missing or ambiguous. Never reset or stop a shared environment.
+
+Only one command at a time may control a device. Wait within the caller's deadline, check readiness after getting exclusive use, and release it on success, failure or cancellation. A failed start must be visible and must not run the check. A later invocation checks the actual state again. Report starts, time spent waiting and running, and the work the command used. Separate jobs keep their own machines.
+
 ## What runs when
 
 | Event | What runs |
@@ -71,10 +77,11 @@ A test that fails now and then costs a whole run each time. Repair or remove it 
 
 ## Cases
 
-They run against the scripts inside the shared workflows, with a GitHub and an npm that exist only in the test.
+They run the shared commands and workflow scripts against local substitutes for external services and devices.
 
 | Group | What it does | Fields |
 | --- | --- | --- |
+| `environment` | Runs a command against a `pool` of devices. Each entry is `ready`, `off`, `starting`, `reserved`, `other` or `unavailable`. `target` selects a name or an identifier, `repeat` repeats the command and `fault` interrupts a step. A `contender` asks for a device while the first command holds one. | Whether the commands `passed`, exit `codes`, devices `used` by position, `starts`, `waited`, `measured`, whether the hung process was `terminated`, and why a check `stops` |
 | `command` | Runs `run` in each job that runs a command of the app. | `passes` |
 | `tools` | Prepares a `machine` that comes `with mise` or `without`. | What the machine `brings`, and what the command then sees |
 | `part` | Decides whether `part` runs for `files`. `proven` says that it passed before, by a `stranger` or too long ago when it says so. Then `changes` are made to the files and `changedPart` to the part. `on` is `main` or a pull request, `cached` says that the main branch has the cache, `fresh` asks for everything, `silent` means that GitHub does not answer, and `windows` that the tools end their lines as they do there. `list` is given instead of a list with the part, and `machines` are the labels behind the names. | Whether it `runs` and `prepares` its machine, or why it `stops` |

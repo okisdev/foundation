@@ -4,18 +4,18 @@ A language neutral standard for the boundaries of an app, with one implementatio
 
 ## Commands
 
-- `make check`: everything, before a change is done. CI runs the same.
+- `make check`: the host checks, before a change is done. CI runs the same and adds the two simulator checks below.
 - `make consistency`: after a change in `standard/`, a version, or a link.
-- `make ci`: after a change in `.github/`, `standard/ci.*`, or the workflow that README.md shows. It takes the scripts out of the shared workflows and runs them, so nothing is published.
+- `make ci`: after a change in `.github/`, `standard/ci.*`, `scripts/simulator.py`, or the workflow that README.md shows. It takes the scripts out of the shared workflows and runs them, so nothing is published.
 - `cd rust && cargo test --all-features <boundary>`: the cases and tests of one boundary in Rust.
 - `cd typescript && pnpm vitest run test/<boundary>.test.ts`: the cases of one boundary in TypeScript.
 - `xcrun swift test --filter <boundary>`: the cases of one boundary in Swift.
 - `make links`: after a change in how a link sends its messages. Programs of every language that the machine builds talk to each other.
 - `make swift`: after a change in `swift/`. It also builds for iOS and watchOS, whose parts the tests on a Mac do not compile.
-- `make swift-phone`: after a change in what only iOS has. It runs the cases on a simulator.
+- `make swift-phone`: after a change in what only iOS has. It runs the cases on the device selected by `scripts/simulator.py`.
 - `make adoption`: after a change in a lint file, an export, or a public name.
 - `cd typescript && pnpm build && pnpm test-window`: after a change in `src/electron` or the window example. It opens real windows that nobody sees.
-- `make phone`: after a change in anything a phone uses. It needs Xcode, and takes the simulator that is running or the one `PHONE` names.
+- `make phone`: after a change in anything a phone uses. It uses the same simulator command. Set `PHONE` to an exact name or UDID when a check needs a particular device.
 
 ## Changing behavior
 

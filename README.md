@@ -35,7 +35,7 @@ A template is copied once. From then on every copy has its own mistakes, and a f
 
 ```toml
 [dependencies]
-foundation = { git = "https://github.com/okisdev/foundation", tag = "v0.0.4" }
+foundation = { git = "https://github.com/okisdev/foundation", tag = "v0.0.5" }
 ```
 
 Copy [rust/clippy.toml](rust/clippy.toml) into the workspace and run Clippy with `-D warnings`. A raw connection, process, or file write then fails the build and names the type to use. Without an async runtime, add `default-features = false`, which leaves state, identity, and views. A `Login` needs two things from the app: how to talk to the provider, and the place that keeps the login, which can be a `Store`. Call its `close` before the program ends. The feature `download` adds loading a file with its digest. macOS and Linux are supported, and Windows without `Program`, Unix sockets, and the callers behind them.
@@ -43,7 +43,7 @@ Copy [rust/clippy.toml](rust/clippy.toml) into the workspace and run Clippy with
 ### TypeScript
 
 ```sh
-pnpm add https://github.com/okisdev/foundation/releases/download/v0.0.4/okisdev-foundation-0.0.4.tgz
+pnpm add https://github.com/okisdev/foundation/releases/download/v0.0.5/okisdev-foundation-0.0.5.tgz
 pnpm add -D oxlint oxlint-tsgolint
 ```
 
@@ -72,7 +72,7 @@ A service that receives a token checks it with `accept` and a verifier, such as 
 ### Swift
 
 ```swift
-.package(url: "https://github.com/okisdev/foundation", exact: "0.0.4")
+.package(url: "https://github.com/okisdev/foundation", exact: "0.0.5")
 ```
 
 The product and the module are called `Boundary`, because `Foundation` belongs to Apple. It supports macOS 15, iOS 18, and watchOS 11, and needs Swift 6.3. For the same reason a view is called `Shown`: SwiftUI has a `View`.
@@ -91,7 +91,7 @@ parent_config: .build/checkouts/foundation/swift/swiftlint.yml
 That is the copy that comes with the package, so it always has the version of the package and needs no network. Run `swift package resolve` before the check. A project of Xcode keeps its packages elsewhere and names the address instead. SwiftLint then adds the folder of its cache to `.gitignore`.
 
 ```yml
-parent_config: https://raw.githubusercontent.com/okisdev/foundation/v0.0.4/swift/swiftlint.yml
+parent_config: https://raw.githubusercontent.com/okisdev/foundation/v0.0.5/swift/swiftlint.yml
 ```
 
 ### What a person reads
@@ -158,7 +158,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: okisdev/foundation/.github/workflows/check.yml@<commit> # v0.0.4
+    uses: okisdev/foundation/.github/workflows/check.yml@<commit> # v0.0.5
     with:
       minutes: 10
       first: |
@@ -175,7 +175,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    uses: okisdev/foundation/.github/workflows/release.yml@<commit> # v0.0.4
+    uses: okisdev/foundation/.github/workflows/release.yml@<commit> # v0.0.5
     with:
       minutes: 10
       npm: true
@@ -231,7 +231,25 @@ scripts/       Checks that belong to no language, and the cases of the workflows
 
 ## Development
 
-[mise](https://mise.jdx.dev) installs the tools. `make check` runs everything, the Electron example in real windows included, and it is what CI runs. The Swift package takes part on a Mac with Xcode, and `make swift-phone` runs its cases on an iOS simulator. `make phone` runs the phone example on an iOS simulator, and CI runs that as well. [AGENTS.md](AGENTS.md) has the rules for a change, and [CHANGELOG.md](CHANGELOG.md) what each version brought.
+[mise](https://mise.jdx.dev) installs the tools. `make check` runs the checks for the host, including the Electron example in real windows. On a Mac with Xcode it also checks Swift. CI runs the simulator checks separately. [AGENTS.md](AGENTS.md) has the rules for a change, and [CHANGELOG.md](CHANGELOG.md) what each version brought.
+
+### Running checks on an iOS simulator
+
+`make swift-phone` runs the Swift cases. `make phone` runs the Expo example against the packed library.
+
+Use [the simulator command](scripts/simulator.py) with Python 3.9 or later and Xcode. Give it the time limit in seconds and the command to run. The limit covers waiting for another check, starting the device and running the command. The command gets the device identifier in `PHONE`.
+
+```sh
+make swift-phone
+make phone
+python3 -I scripts/simulator.py 900 sh -c 'exec xcodebuild -scheme foundation-Package -destination "id=$PHONE" -parallel-testing-enabled NO test'
+```
+
+By default the checks prefer an available iPhone that is already running and has its original name. Set `PHONE` to an exact name or a UDID to use a particular device. Use a UDID when names repeat. Keep a device that needs separate state under its own name.
+
+Commands using the same device under the same account take turns, including across checkouts. The device stays up after the command exits. Commands outside this tool do not take the lock. CI runs the two checks on separate disposable machines.
+
+Each run reports whether it requested a start, the time to get the device, the time until it was ready, and the time the command took. `child_cpu` counts CPU seconds in the command and helper processes. It excludes the system services that run the simulator.
 
 ## License
 
