@@ -127,8 +127,19 @@ const runners = {
     const used = [];
     let waited = false;
     let measured = 0;
+    let terminated = false;
+    let stops;
     const run = (wanted, hold, seconds, release) => {
-      const action = hold ? "read -r done" : fault === "command" && !codes.length ? "exit 7" : "true";
+      let action = hold ? "read -r done" : "true";
+      if (fault === "command" && !codes.length) action = "exit 7";
+      if (fault === "hang" && hold) {
+        action = `trap 'wait' TERM
+          python3 -I -c 'import signal
+signal.alarm(10)
+signal.signal(signal.SIGTERM, lambda *_: print("terminated", flush=True))
+signal.pause()' &
+          wait`;
+      }
       const command = `echo "using $PHONE"; ${action}`;
       const child = spawn("python3", ["-I", join(root, "scripts/simulator.py"), seconds, "sh", "-c", command], {
         cwd: release ? dirname(here.work) : here.work,
@@ -159,9 +170,9 @@ const runners = {
           const device = devices.findIndex(({ udid }) => output.includes(`using ${udid}`));
           if (device !== -1) used.push(device + 1);
           if (/starts=\d+ wait=\S+ ready=\S+ run=\S+ child_cpu=\S+/.test(log)) measured++;
-          if (code && !fault && !log.includes("No matching") && !log.includes("Ambiguous")) {
-            reject(new Error(log));
-          } else resolve(code);
+          if (output.includes("terminated")) terminated = true;
+          if ((code && device === -1) || code === 124) stops = log;
+          resolve(code);
         });
       });
       return { child, ready, result };
@@ -195,6 +206,8 @@ const runners = {
       waited,
       starts: here.world().starts,
       measured: measured === codes.length,
+      terminated,
+      stops,
     };
   },
 

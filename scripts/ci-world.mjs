@@ -197,7 +197,7 @@ const xcrun = {
       if (world.fault === "start") {
         world.fault = null;
         save();
-        leave(1);
+        leave(1, "", "Start failed");
       }
       if (world.fault === "stall") {
         world.fault = null;
