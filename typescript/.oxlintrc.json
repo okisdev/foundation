@@ -46,5 +46,5 @@
       }
     }
   ],
-  "ignorePatterns": ["examples/phone", "test/phone/Drive.tsx"]
+  "ignorePatterns": ["rolldown.config.*.js", "examples/phone", "test/phone/Drive.tsx"]
 }
